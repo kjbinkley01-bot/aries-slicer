@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aries Slice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE  work tool, calm and exact, same family as PlateCraft
+   IDEA   the Aries build plate seen from the operator's seat, with the print growing on it layer by layer
+   PICTURE the 3D plate: model, then coloured toolpaths with a layer scrubber; time and filament beside it
+   COLOUR PlateCraft's warm greys with filament amber; one fixed colour per toolpath feature, shared by preview and legend
+   TYPE   Chakra Petch for headings and big figures, Atkinson Hyperlegible for text, JetBrains Mono for numbers
+   LAYOUT settings left, plate centre, result right; at 900px and below: plate, result, settings in one column */
+:root {
+  color-scheme: light;
+  --bg: #f1f0eb; --panel: #fbfaf7; --panel-2: #ecebe5; --line: #d8d5cb; --fg: #1c1e21; --muted: #67665f;
+  --accent: #9a6a0e; --accent-fill: #e2ad41; --accent-ink: #1c1e21;
+  --err: #c62f3d; --warn: #a86800; --ok: #23824f;
+  --scene-bg: #e3e2dc; --plate: #cfd6d8; --grid: #b5bfc2; --grid-major: #8d999d; --volume: #8b8778; --model: #e2ad41;
+  --c0: #e8364a; --c1: #f2a40f; --c2: #3a7bd5; --c3: #2f9e64; --c4: #8a5cf6; --c5: #c45cff; --c6: #8c8a82; --c7: #9aa3a8;
+  --font-display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --r: 7px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111315; --panel: #181b1f; --panel-2: #20242a; --line: #2c3138; --fg: #e8e6df; --muted: #9b998f;
+    --accent: #e8b44c; --accent-fill: #e2ad41; --accent-ink: #15130e; --err: #ff6170; --warn: #ffb83d; --ok: #4fd18b;
+    --scene-bg: #0e1012; --plate: #2a3134; --grid: #3d474b; --grid-major: #57656a; --volume: #6c6a62; --model: #d9a33b;
+    --c6: #a9a79f; --c7: #5d666b;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111315; --panel: #181b1f; --panel-2: #20242a; --line: #2c3138; --fg: #e8e6df; --muted: #9b998f;
+  --accent: #e8b44c; --accent-fill: #e2ad41; --accent-ink: #15130e; --err: #ff6170; --warn: #ffb83d; --ok: #4fd18b;
+  --scene-bg: #0e1012; --plate: #2a3134; --grid: #3d474b; --grid-major: #57656a; --volume: #6c6a62; --model: #d9a33b;
+  --c6: #a9a79f; --c7: #5d666b;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.45 var(--font-body); overflow: hidden; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 9px; font: 700 19px/1 var(--font-display); letter-spacing: 0.01em; }
+.brand svg { width: 28px; height: 28px; flex: none; }
+.brand small { font: 500 13px var(--font-body); color: var(--muted); letter-spacing: 0; }
+.file { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; flex: 1 1 140px; overflow: hidden; }
+.file b { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn { min-height: 38px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 12px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.primary { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; font-weight: 700; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+.btn.big { min-height: 48px; font-size: 16px; width: 100%; }
+.btn svg { width: 16px; height: 16px; }
+.main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 320px; min-height: 0; }
+.panel { background: var(--panel); overflow-y: auto; min-height: 0; }
+.left { border-right: 1px solid var(--line); }
+.right { border-left: 1px solid var(--line); }
+.block { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+h2 { margin: 0; font: 600 15px/1.2 var(--font-display); letter-spacing: 0.01em; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hint { margin: 0; color: var(--muted); font-size: 13px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lbl { font-size: 13px; color: var(--muted); }
+.seg { display: flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r); padding: 2px; gap: 2px; }
+.seg button { flex: 1; background: none; border: 0; border-radius: 5px; padding: 7px 6px; min-height: 34px; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+.seg button.on { background: var(--panel); color: var(--fg); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
+.ctl { display: grid; gap: 5px; }
+.ctl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ctl-head output { font: 600 14px var(--font-mono); }
+input[type="range"] { width: 100%; accent-color: var(--accent-fill); height: 26px; margin: 0; }
+details { border-top: 1px solid var(--line); }
+details:first-of-type { border-top: 0; }
+summary { cursor: pointer; padding: 11px 0; font: 600 14px var(--font-display); list-style: none; display: flex; justify-content: space-between; align-items: center; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font: 400 18px var(--font-mono); color: var(--muted); }
+details[open] summary::after { content: "−"; }
+.fields { display: grid; gap: 8px; padding-bottom: 14px; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr) 112px; align-items: center; gap: 8px; }
+.field label { font-size: 13.5px; }
+.inp { display: flex; align-items: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; }
+.inp:focus-within { border-color: var(--accent); }
+.inp input, .inp select { width: 100%; border: 0; background: none; padding: 6px 7px; font-size: 16px; min-height: 36px; outline: none; }
+.inp input { font-family: var(--font-mono); text-align: right; }
+.inp span { padding-right: 7px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.inp select { font-size: 14px; }
+textarea { width: 100%; min-height: 150px; resize: vertical; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: 13px/1.45 var(--font-mono); }
+.stage { position: relative; min-height: 0; background: var(--scene-bg); }
+#view { position: absolute; inset: 0; }
+#view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.overlay { position: absolute; display: flex; gap: 6px; flex-wrap: wrap; z-index: 2; }
+.tl { top: 10px; left: 10px; }
+.tr { top: 10px; right: 10px; }
+.overlay .seg button { flex: none; padding: 7px 12px; }
+.overlay .seg { background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(6px); }
+.scrub { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 2; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "dn up rg rd"; align-items: center; gap: 8px; background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+#layerDown { grid-area: dn; } #layerUp { grid-area: up; } #layerRange { grid-area: rg; } .scrub .read { grid-area: rd; }
+.scrub .step { width: 38px; min-height: 38px; padding: 0; font: 600 18px var(--font-mono); }
+.scrub .read { font: 13px var(--font-mono); white-space: nowrap; }
+.scrub .read b { font-size: 15px; }
+.drop { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; pointer-events: none; }
+.drop div { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--panel) 85%, transparent); border-radius: 14px; padding: 26px 34px; font: 600 18px var(--font-display); }
+.busy { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 2; background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-size: 13.5px; display: flex; align-items: center; gap: 10px; white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,0.12); }
+.bar { width: 110px; height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent-fill); transition: width 0.15s; }
+.result { padding: 16px; display: grid; gap: 12px; border-bottom: 1px solid var(--line); }
+.time { font: 700 clamp(34px, 4vw, 46px)/1 var(--font-display); letter-spacing: -0.01em; white-space: nowrap; }
+.time-sub { color: var(--muted); font-size: 13.5px; }
+.figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fig { background: var(--panel-2); border-radius: var(--r); padding: 8px 10px; }
+.fig b { display: block; font: 600 17px var(--font-mono); white-space: nowrap; }
+.fig span { font-size: 12.5px; color: var(--muted); }
+.breakdown { display: grid; gap: 5px; }
+.bd { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13.5px; }
+.bd i { width: 12px; height: 12px; border-radius: 3px; }
+.bd .track { grid-column: 2 / 4; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; margin-top: -2px; }
+.bd .track i { display: block; height: 100%; width: 0; border-radius: 0; }
+.bd .v { font: 12.5px var(--font-mono); color: var(--muted); white-space: nowrap; }
+.notes { display: grid; gap: 8px; }
+.note { border-radius: var(--r); padding: 9px 11px; font-size: 13.5px; background: var(--panel-2); border-left: 3px solid var(--muted); display: grid; gap: 6px; }
+.note.err { border-left-color: var(--err); }
+.note.warn { border-left-color: var(--warn); }
+.note.ok { border-left-color: var(--ok); }
+.note b { font-weight: 700; }
+.note .btn { justify-self: start; min-height: 32px; font-size: 13px; padding: 4px 10px; }
+ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 99px; font-size: 14px; z-index: 9; max-width: calc(100% - 32px); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.model-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.model-tools .btn { padding: 6px 4px; font-size: 13px; }
+.dims { font: 13.5px var(--font-mono); }
+.dims.bad { color: var(--err); }
+.wifi { display: grid; gap: 10px; }
+.ip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.ip-row .inp input { text-align: left; }
+.pill { font: 600 12px var(--font-body); padding: 2px 9px; border-radius: 99px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+.pill.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.pill.work { background: color-mix(in srgb, var(--accent-fill) 25%, transparent); color: var(--accent); }
+.pill.err { background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }
+.pstat { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.prog { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.prog i { display: block; height: 100%; width: 0; background: var(--accent-fill); transition: width 0.3s; }
+.btn.armed { background: var(--err); color: #fff; border-color: transparent; }
+.found { display: grid; gap: 6px; }
+.found button { text-align: left; justify-content: flex-start; }
+@media (max-width: 1100px) { .main { grid-template-columns: 270px minmax(0, 1fr) 290px; } }
+@media (max-width: 900px) {
+  body { overflow: auto; }
+  .app { height: auto; min-height: 100%; }
+  .main { display: flex; flex-direction: column; }
+  .stage { order: 1; height: min(62svh, 560px); flex: none; }
+  .right { order: 2; border-left: 0; }
+  .left { order: 3; border-right: 0; }
+  .panel { overflow: visible; }
+}
+@media (max-width: 480px) { .top-actions .btn span { display: none; } .figs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .scrub { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "rd rd rd" "dn rg up"; } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="19" width="22" height="4" rx="1.5" fill="var(--c6)"/><rect x="5" y="14" width="18" height="4" rx="1.5" fill="var(--accent-fill)"/><rect x="7" y="9" width="14" height="4" rx="1.5" fill="var(--accent-fill)" opacity=".8"/><rect x="9" y="4" width="10" height="4" rx="1.5" fill="var(--accent-fill)" opacity=".6"/></svg>
+      <span>Aries Slice <small>for Voxelab Aries</small></span>
+    </div>
+    <div class="file"><b id="fileName">No model</b><span id="fileTris" class="num"></span></div>
+    <div class="top-actions">
+      <button class="btn" id="openBtn" title="Open an STL file"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 5V3h4l1.5 2H14v8H2z"/></svg><span>Open STL</span></button>
+      <button class="btn" id="bedTestBtn" title="Five thin squares for checking bed level and the origin"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="1.5" width="4" height="4"/><rect x="10.5" y="1.5" width="4" height="4"/><rect x="1.5" y="10.5" width="4" height="4"/><rect x="10.5" y="10.5" width="4" height="4"/><rect x="6" y="6" width="4" height="4"/></svg><span>Bed test</span></button>
+      <input type="file" id="fileIn" accept=".stl,model/stl,application/sla" hidden>
+    </div>
+  </header>
+
+  <main class="main">
+    <aside class="panel left" aria-label="Print settings">
+      <div class="block">
+        <h2>Model <span class="dims" id="dims"></span></h2>
+        <div class="model-tools">
+          <button class="btn" data-rot="x" title="Rotate 90° around X">X 90°</button>
+          <button class="btn" data-rot="y" title="Rotate 90° around Y">Y 90°</button>
+          <button class="btn" data-rot="z" title="Rotate 90° around Z">Z 90°</button>
+          <button class="btn" id="flatBtn" title="Put the largest flat face on the bed">Lay flat</button>
+        </div>
+        <div class="pair">
+          <div class="ctl"><label class="lbl" for="scaleIn">Scale</label><div class="inp"><input id="scaleIn" type="number" min="1" max="1000" step="1" value="100"><span>%</span></div></div>
+          <div class="ctl"><label class="lbl" for="copiesIn">Copies</label><div class="inp"><input id="copiesIn" type="number" min="1" max="36" step="1" value="1"></div></div>
+        </div>
+        <button class="btn" id="resetModelBtn">Reset orientation and size</button>
+      </div>
+
+      <div class="block">
+        <h2>Print settings</h2>
+        <div class="ctl"><span class="lbl">Material</span><div class="seg" id="matSeg"></div></div>
+        <div class="ctl"><span class="lbl">Quality</span><div class="seg" id="qualSeg"></div></div>
+        <div class="ctl">
+          <div class="ctl-head"><label class="lbl" for="infillRange">Infill</label><output id="infillOut" class="num"></output></div>
+          <input type="range" id="infillRange" min="0" max="100" step="5">
+        </div>
+        <div class="ctl"><span class="lbl">Walls</span><div class="seg" id="wallSeg"></div></div>
+        <div class="ctl"><span class="lbl">Supports</span><div class="seg" id="supSeg"></div></div>
+        <div class="ctl"><span class="lbl">Bed adhesion</span><div class="seg" id="adhSeg"></div></div>
+      </div>
+
+      <div class="block" style="gap:0">
+        <h2 style="padding-bottom:4px">All settings <button class="btn" id="resetAllBtn" style="min-height:30px;font-size:12.5px;padding:3px 9px">Reset all</button></h2>
+        <div id="groups"></div>
+      </div>
+    </aside>
+
+    <section class="stage" aria-label="Build plate">
+      <div id="view"></div>
+      <div class="overlay tl"><div class="seg" id="modeSeg"><button data-v="model">Model</button><button data-v="preview" class="on">Preview</button></div></div>
+      <div class="overlay tr"><div class="seg" id="camSeg"><button data-v="3d">3D</button><button data-v="top">Top</button><button data-v="front">Front</button></div></div>
+      <div class="busy" id="busy" hidden><span id="busyText">Slicing</span><span class="bar"><i id="busyBar"></i></span></div>
+      <div class="scrub" id="scrub" hidden>
+        <button class="btn step" id="layerDown" aria-label="Previous layer">−</button>
+        <button class="btn step" id="layerUp" aria-label="Next layer">+</button>
+        <input type="range" id="layerRange" min="0" max="0" value="0" aria-label="Layer">
+        <span class="read" id="layerRead"></span>
+      </div>
+      <div class="drop" id="drop" hidden><div>Drop the STL to open it</div></div>
+    </section>
+
+    <aside class="panel right" aria-label="Result">
+      <div class="result">
+        <div>
+          <div class="time num" id="timeOut">–</div>
+          <div class="time-sub" id="timeSub">Open an STL to slice it</div>
+        </div>
+        <div class="figs">
+          <div class="fig"><b id="gOut">–</b><span>filament</span></div>
+          <div class="fig"><b id="mOut">–</b><span>length</span></div>
+          <div class="fig"><b id="costOut">–</b><span>cost</span></div>
+        </div>
+        <button class="btn primary big" id="saveBtn" disabled>Save G-code</button>
+        <p class="hint" id="saveHint">Plain .gcode for a USB stick. Settings change the slice automatically.</p>
+        <div class="breakdown" id="breakdown"></div>
+      </div>
+      <div class="block" id="wifiBlock">
+        <h2>Print over Wi-Fi <span class="pill" id="linkPill">Needs Aries Link</span></h2>
+        <div class="wifi" id="wifiOn" hidden>
+          <div class="ip-row">
+            <div class="inp"><input id="ipIn" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Printer IP, e.g. 192.168.1.50" aria-label="Printer IP address"></div>
+            <button class="btn" id="findBtn">Find</button>
+          </div>
+          <div class="found" id="foundList" hidden></div>
+          <div class="pstat" id="pstat" hidden>
+            <div class="fig"><b id="pNozzle">–</b><span>nozzle</span></div>
+            <div class="fig"><b id="pBed">–</b><span>bed</span></div>
+          </div>
+          <div id="jobBox" hidden><div class="ctl-head"><span class="lbl" id="jobText"></span><output class="num" id="jobPct"></output></div><div class="prog"><i id="jobBar"></i></div></div>
+          <button class="btn primary big" id="sendBtn" disabled>Send and print</button>
+          <div class="row">
+            <button class="btn" id="uploadBtn" disabled>Upload only</button>
+            <button class="btn" id="pauseBtn" hidden>Pause</button>
+            <button class="btn" id="resumeBtn" hidden>Resume</button>
+            <button class="btn" id="cancelBtn" hidden>Cancel print</button>
+          </div>
+          <p class="hint" id="wifiHint">Close VoxelMaker first: the Aries takes one connection at a time.</p>
+        </div>
+        <div class="wifi" id="wifiOff">
+          <p class="hint" style="font-size:14px;color:var(--fg)">The Aries takes prints over Wi-Fi through a raw network connection that web pages aren't allowed to open. <b>Aries Link</b> is a small helper for your Windows PC: it opens this slicer in your browser with a Send and print button.</p>
+          <ol class="steps">
+            <li>Install <a href="https://www.python.org/downloads/">Python 3</a> and tick "Add python.exe to PATH".</li>
+            <li>Unzip Aries Link and double-click <b>Start Aries Link.bat</b>.</li>
+          </ol>
+          <button class="btn" id="getLinkBtn">Get Aries Link (.zip)</button>
+        </div>
+      </div>
+      <div class="block">
+        <h2>Checks</h2>
+        <div class="notes" id="notes"></div>
+      </div>
+      <div class="block">
+        <h2>Printing from USB</h2>
+        <ol class="steps">
+          <li>Save the G-code, unzip it if it came as a .zip, and copy the <b>.gcode</b> file onto the USB stick.</li>
+          <li>Level the bed with a sheet of paper under the nozzle at each knob.</li>
+          <li>Put the stick in the Aries and start the file from its print menu.</li>
+          <li>New to this slicer? Print the <b>Bed test</b> first: five squares that should land at the four corners and the centre.</li>
+        </ol>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="clipper.js"></script>
+<script src="slicer.js"></script>
+<script>
+{
+const A = window.AriesSlice;
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TYPE_LABEL = ['Outer wall', 'Inner walls', 'Top and bottom', 'Infill', 'Support', 'Support roof', 'Skirt, brim, raft', 'Travel'];
+
+/* ---------- presets ---------- */
+const MATERIALS = {
+  PLA: { firstNozzleTemp: 210, nozzleTemp: 205, firstBedTemp: 60, bedTemp: 60, fan: 100, fanFromLayer: 2, density: 1.24, retract: 5, retractSpeed: 45, outerSpeed: 30, innerSpeed: 45, skinSpeed: 40, infillSpeed: 55, supportSpeed: 50, firstSpeed: 20, minLayerTime: 8 },
+  PETG: { firstNozzleTemp: 240, nozzleTemp: 235, firstBedTemp: 75, bedTemp: 75, fan: 40, fanFromLayer: 3, density: 1.27, retract: 5.5, retractSpeed: 40, outerSpeed: 25, innerSpeed: 40, skinSpeed: 35, infillSpeed: 45, supportSpeed: 40, firstSpeed: 18, minLayerTime: 10 },
+  ABS: { firstNozzleTemp: 240, nozzleTemp: 235, firstBedTemp: 100, bedTemp: 95, fan: 0, fanFromLayer: 3, density: 1.04, retract: 5, retractSpeed: 45, outerSpeed: 30, innerSpeed: 45, skinSpeed: 40, infillSpeed: 50, supportSpeed: 45, firstSpeed: 18, minLayerTime: 12 },
+  TPU: { firstNozzleTemp: 225, nozzleTemp: 220, firstBedTemp: 45, bedTemp: 45, fan: 60, fanFromLayer: 2, density: 1.21, retract: 1, retractSpeed: 20, outerSpeed: 18, innerSpeed: 20, skinSpeed: 20, infillSpeed: 22, supportSpeed: 20, firstSpeed: 15, minLayerTime: 10 }
+};
+const QUALITY = {
+  draft: { label: 'Draft 0.28', layerHeight: 0.28, firstLayerHeight: 0.28, topLayers: 3, bottomLayers: 3 },
+  standard: { label: 'Normal 0.2', layerHeight: 0.2, firstLayerHeight: 0.24, topLayers: 4, bottomLayers: 3 },
+  fine: { label: 'Fine 0.12', layerHeight: 0.12, firstLayerHeight: 0.2, topLayers: 7, bottomLayers: 5 }
+};
+const GROUPS = [
+  ['Layers and walls', [['layerHeight', 'Layer height', 'mm', 0.04, 0.32, 0.01], ['firstLayerHeight', 'First layer height', 'mm', 0.08, 0.36, 0.01], ['lineWidth', 'Line width', 'mm', 0.3, 0.8, 0.01], ['firstLayerWidth', 'First layer line width', 'mm', 0.3, 0.9, 0.01], ['walls', 'Walls', '', 0, 10, 1], ['topLayers', 'Top layers', '', 0, 30, 1], ['bottomLayers', 'Bottom layers', '', 0, 30, 1], ['seam', 'Seam', '', [['rear', 'Back of part'], ['nearest', 'Nearest']]]]],
+  ['Infill', [['infill', 'Density', '%', 0, 100, 1], ['infillPattern', 'Pattern', '', [['grid', 'Grid'], ['lines', 'Lines'], ['triangles', 'Triangles'], ['gyroid', 'Gyroid']]]]],
+  ['Temperature and cooling', [['firstNozzleTemp', 'Nozzle, first layer', '°C', 150, 260, 1], ['nozzleTemp', 'Nozzle', '°C', 150, 260, 1], ['firstBedTemp', 'Bed, first layer', '°C', 0, 110, 1], ['bedTemp', 'Bed', '°C', 0, 110, 1], ['fan', 'Part fan', '%', 0, 100, 5], ['fanFromLayer', 'Fan on from layer', '', 1, 20, 1]]],
+  ['Speed', [['firstSpeed', 'First layer', 'mm/s', 5, 60, 1], ['outerSpeed', 'Outer wall', 'mm/s', 5, 150, 1], ['innerSpeed', 'Inner walls', 'mm/s', 5, 150, 1], ['skinSpeed', 'Top and bottom', 'mm/s', 5, 150, 1], ['infillSpeed', 'Infill', 'mm/s', 5, 150, 1], ['supportSpeed', 'Support', 'mm/s', 5, 150, 1], ['travelSpeed', 'Travel', 'mm/s', 20, 250, 5], ['minLayerTime', 'Minimum layer time', 's', 0, 60, 1], ['minSpeed', 'Slowest allowed', 'mm/s', 3, 40, 1]]],
+  ['Retraction', [['retract', 'Distance', 'mm', 0, 10, 0.1], ['retractSpeed', 'Speed', 'mm/s', 5, 100, 1], ['retractMin', 'Only for travel over', 'mm', 0, 20, 0.1], ['zHop', 'Z hop', 'mm', 0, 2, 0.05], ['retractLayerChange', 'At layer change', '', [['true', 'Yes'], ['false', 'No']]]]],
+  ['Support and adhesion', [['supportAngle', 'Support overhangs past', '°', 20, 89, 1], ['supportDensity', 'Support density', '%', 5, 60, 1], ['supportGapLayers', 'Gap above support', 'layers', 0, 4, 1], ['supportGapXY', 'Gap beside model', 'mm', 0.2, 3, 0.1], ['supportRoofLayers', 'Dense roof layers', '', 0, 6, 1], ['skirtDistance', 'Skirt distance', 'mm', 1, 20, 0.5], ['skirtLoops', 'Skirt loops', '', 1, 6, 1], ['brimWidth', 'Brim width', 'mm', 1, 20, 0.5], ['raftMargin', 'Raft margin', 'mm', 1, 15, 0.5], ['raftGap', 'Raft air gap', 'mm', 0, 0.5, 0.01]]],
+  ['Material and cost', [['filament', 'Filament diameter', 'mm', 1.5, 3, 0.01], ['flow', 'Flow', '%', 50, 150, 1], ['density', 'Density', 'g/cm³', 0.8, 2, 0.01], ['spoolPrice', 'Spool price', '$', 0, 200, 0.5], ['spoolGrams', 'Spool weight', 'g', 100, 5000, 50]]],
+  ['Printer', [['bedX', 'Bed width (X)', 'mm', 50, 400, 1], ['bedY', 'Bed depth (Y)', 'mm', 50, 400, 1], ['bedZ', 'Height (Z)', 'mm', 50, 400, 1], ['origin', 'Origin (0,0)', '', [['center', 'Bed centre'], ['corner', 'Front-left corner']]], ['nozzle', 'Nozzle', 'mm', 0.2, 1.0, 0.05]]]
+];
+const SIMPLE = {
+  walls: [[2, '2'], [3, '3'], [4, '4'], [5, '5']],
+  support: [['off', 'Off'], ['plate', 'From plate'], ['everywhere', 'Everywhere']],
+  adhesion: [['skirt', 'Skirt'], ['brim', 'Brim'], ['raft', 'Raft'], ['none', 'None']]
+};
+
+/* ---------- state ---------- */
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const saved = store.get('aries-slice-v1') || {};
+const S = Object.assign({}, A.DEFAULTS, MATERIALS.PLA, saved.s || {});
+const UI = Object.assign({ material: 'PLA', quality: 'standard' }, saved.ui || {});
+const M = { name: '', src: null, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], scale: 100, copies: 1, placed: null, size: [0, 0, 0], fits: true, sample: false, overhang: 0 };
+const out = { bytes: null, stats: null, preview: null, stale: true, ms: 0 };
+let mode = 'preview';
+const persist = () => store.set('aries-slice-v1', { s: S, ui: UI });
+
+/* ---------- settings UI ---------- */
+function segFill(el, items, cur, onPick) {
+  el.innerHTML = items.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${String(v) === String(cur) ? 'on' : ''}">${esc(l)}</button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('button'); if (b) onPick(b.dataset.v); };
+}
+function renderSimple() {
+  segFill($('#matSeg'), Object.keys(MATERIALS).map((k) => [k, k]), UI.material, (v) => { UI.material = v; Object.assign(S, MATERIALS[v]); changed(true); });
+  segFill($('#qualSeg'), Object.entries(QUALITY).map(([k, q]) => [k, q.label]), UI.quality, (v) => { UI.quality = v; const q = QUALITY[v]; for (const k of ['layerHeight', 'firstLayerHeight', 'topLayers', 'bottomLayers']) S[k] = q[k]; changed(true); });
+  segFill($('#wallSeg'), SIMPLE.walls, S.walls, (v) => { S.walls = +v; changed(true); });
+  segFill($('#supSeg'), SIMPLE.support, S.support, (v) => { S.support = v; changed(true); });
+  segFill($('#adhSeg'), SIMPLE.adhesion, S.adhesion, (v) => { S.adhesion = v; changed(true); });
+  $('#infillRange').value = S.infill; $('#infillOut').textContent = S.infill + '%';
+}
+function renderGroups() {
+  const open = new Set([...document.querySelectorAll('#groups details[open]')].map((d) => d.dataset.g));
+  $('#groups').innerHTML = GROUPS.map(([g, fields], gi) => `<details data-g="${gi}" ${open.has(String(gi)) ? 'open' : ''}><summary>${esc(g)}</summary><div class="fields">${fields.map(([k, label, unit, a, b, step]) => {
+    const id = 'f-' + k;
+    const ctl = Array.isArray(a)
+      ? `<div class="inp"><select id="${id}" data-k="${k}">${a.map(([v, l]) => `<option value="${esc(v)}" ${String(S[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`
+      : `<div class="inp"><input id="${id}" data-k="${k}" type="number" inputmode="decimal" min="${a}" max="${b}" step="${step}" value="${esc(S[k])}">${unit ? `<span>${esc(unit)}</span>` : ''}</div>`;
+    return `<div class="field"><label for="${id}">${esc(label)}</label>${ctl}</div>`;
+  }).join('')}${gi === GROUPS.length - 1 ? `<label class="lbl" for="f-start">Start G-code</label><textarea id="f-start" data-k="startGcode" spellcheck="false">${esc(S.startGcode)}</textarea><label class="lbl" for="f-end">End G-code</label><textarea id="f-end" data-k="endGcode" spellcheck="false" style="min-height:110px">${esc(S.endGcode)}</textarea><p class="hint">Placeholders: {bed}, {nozzle}, {left}, {right}, {front}, {back}, with + or − a number, such as {left+10}.</p>` : ''}</div></details>`).join('');
+}
+$('#groups').addEventListener('change', (e) => {
+  const el = e.target, k = el.dataset.k; if (!k) return;
+  if (el.tagName === 'TEXTAREA') S[k] = el.value;
+  else if (el.tagName === 'SELECT') S[k] = el.value === 'true' ? true : el.value === 'false' ? false : el.value;
+  else {
+    let v = parseFloat(el.value);
+    if (!isFinite(v)) { el.value = S[k]; return; }
+    v = Math.min(+el.max, Math.max(+el.min, v)); el.value = v; S[k] = v;
+  }
+  if (k === 'bedX' || k === 'bedY' || k === 'bedZ' || k === 'origin') { buildPlate(); placeModel(); }
+  changed(false);
+});
+$('#infillRange').addEventListener('input', (e) => { S.infill = +e.target.value; $('#infillOut').textContent = S.infill + '%'; const f = $('#f-infill'); if (f) f.value = S.infill; });
+$('#infillRange').addEventListener('change', () => changed(false));
+$('#resetAllBtn').addEventListener('click', () => { Object.assign(S, A.DEFAULTS, MATERIALS.PLA); UI.material = 'PLA'; UI.quality = 'standard'; buildPlate(); placeModel(); changed(true); toast('All settings are back to the Aries defaults'); });
+function changed(full) {
+  persist(); renderSimple(); if (full) renderGroups();
+  checks(); scheduleSlice();
+}
+
+/* ---------- model ---------- */
+function mul3(a, b) { const r = new Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]; return r; }
+const ROT = { x: [1, 0, 0, 0, 0, -1, 0, 1, 0], y: [0, 0, 1, 0, 1, 0, -1, 0, 0], z: [0, -1, 0, 1, 0, 0, 0, 0, 1] };
+function placeModel() {
+  if (!M.src) return;
+  const src = M.src, R = M.R, k = M.scale / 100, n = src.length;
+  const one = new Float32Array(n);
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n; i += 3) {
+    const x = src[i], y = src[i + 1], z = src[i + 2];
+    for (let a = 0; a < 3; a++) { const v = (R[a * 3] * x + R[a * 3 + 1] * y + R[a * 3 + 2] * z) * k; one[i + a] = v; if (v < mn[a]) mn[a] = v; if (v > mx[a]) mx[a] = v; }
+  }
+  const fx = mx[0] - mn[0], fy = mx[1] - mn[1], fz = mx[2] - mn[2], gap = 6;
+  const c = Math.max(1, M.copies | 0), cols = Math.ceil(Math.sqrt(c)), rows = Math.ceil(c / cols);
+  const W = cols * fx + (cols - 1) * gap, H = rows * fy + (rows - 1) * gap;
+  const outA = new Float32Array(n * c);
+  for (let q = 0; q < c; q++) {
+    const col = q % cols, row = Math.floor(q / cols);
+    const ox = S.bedX / 2 - W / 2 + col * (fx + gap) - mn[0], oy = S.bedY / 2 + H / 2 - fy - row * (fy + gap) - mn[1];
+    for (let i = 0; i < n; i += 3) { outA[q * n + i] = one[i] + ox; outA[q * n + i + 1] = one[i + 1] + oy; outA[q * n + i + 2] = one[i + 2] - mn[2]; }
+  }
+  M.placed = outA; M.size = [W, H, fz];
+  M.fits = W <= S.bedX + 1e-6 && H <= S.bedY + 1e-6 && fz <= S.bedZ + 1e-6;
+  // overhang area that would want support (faces pointing down past the support angle, not on the bed)
+  const lim = Math.sin((S.supportAngle * Math.PI) / 180);
+  let ov = 0;
+  for (let i = 0; i < n; i += 9) {
+    const ax = one[i], ay = one[i + 1], az = one[i + 2], ux = one[i + 3] - ax, uy = one[i + 4] - ay, uz = one[i + 5] - az, vx = one[i + 6] - ax, vy = one[i + 7] - ay, vz = one[i + 8] - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, L = Math.hypot(nx, ny, nz);
+    if (L > 0 && -nz / L > lim && Math.min(az, one[i + 5], one[i + 8]) - mn[2] > 0.4) ov += L / 2;
+  }
+  M.overhang = ov * c;
+  $('#dims').textContent = `${fmt(W, 1)} × ${fmt(H, 1)} × ${fmt(fz, 1)} mm`;
+  $('#dims').className = 'dims' + (M.fits ? '' : ' bad');
+  updateModelMesh();
+  checks();
+}
+function setModel(name, tris, sample) {
+  M.name = name; M.src = tris; M.R = [1, 0, 0, 0, 1, 0, 0, 0, 1]; M.scale = 100; M.copies = 1; M.sample = !!sample;
+  $('#scaleIn').value = 100; $('#copiesIn').value = 1;
+  $('#fileName').textContent = name;
+  $('#fileTris').textContent = sample ? 'sample model' : `${(tris.length / 9).toLocaleString()} triangles`;
+  placeModel(); fitCamera(); scheduleSlice(0);
+}
+document.querySelectorAll('[data-rot]').forEach((b) => b.addEventListener('click', () => { if (!M.src) return; M.R = mul3(ROT[b.dataset.rot], M.R); placeModel(); scheduleSlice(); }));
+$('#flatBtn').addEventListener('click', () => {
+  if (!M.src) return;
+  const src = M.src, R = M.R, buckets = new Map();
+  for (let i = 0; i < src.length; i += 9) {
+    const p = [0, 1, 2].map((v) => [0, 1, 2].map((a) => R[a * 3] * src[i + v * 3] + R[a * 3 + 1] * src[i + v * 3 + 1] + R[a * 3 + 2] * src[i + v * 3 + 2]));
+    const u = [0, 1, 2].map((a) => p[1][a] - p[0][a]), v = [0, 1, 2].map((a) => p[2][a] - p[0][a]);
+    const nrm = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], L = Math.hypot(...nrm);
+    if (!L) continue;
+    const key = nrm.map((c) => Math.round((c / L) * 50)).join(',');
+    const e = buckets.get(key) || { a: 0, n: [0, 0, 0] };
+    e.a += L / 2; for (let a = 0; a < 3; a++) e.n[a] += nrm[a] / 2; buckets.set(key, e);
+  }
+  let best = null; for (const e of buckets.values()) if (!best || e.a > best.a) best = e;
+  if (!best) return;
+  const n = new THREE.Vector3(...best.n).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(n, new THREE.Vector3(0, 0, -1));
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(q).elements; // column-major
+  const Q = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]];
+  M.R = mul3(Q, M.R); placeModel(); scheduleSlice();
+});
+$('#scaleIn').addEventListener('change', (e) => { const v = Math.min(1000, Math.max(1, +e.target.value || 100)); e.target.value = v; M.scale = v; placeModel(); scheduleSlice(); });
+$('#copiesIn').addEventListener('change', (e) => { const v = Math.min(36, Math.max(1, Math.round(+e.target.value || 1))); e.target.value = v; M.copies = v; placeModel(); scheduleSlice(); });
+$('#resetModelBtn').addEventListener('click', () => { if (!M.src) return; M.R = [1, 0, 0, 0, 1, 0, 0, 0, 1]; M.scale = 100; M.copies = 1; $('#scaleIn').value = 100; $('#copiesIn').value = 1; placeModel(); scheduleSlice(); });
+
+function openFile(file) {
+  if (!file) return;
+  if (!/\.stl$/i.test(file.name)) { toast('Open an .stl file. Export one from PlateCraft or download one from Printables.'); return; }
+  file.arrayBuffer().then((buf) => {
+    const tris = A.parseSTL(buf);
+    if (tris.length / 9 > 2500000) throw new Error('That STL has over 2.5 million triangles. Simplify it first.');
+    setModel(file.name.replace(/\.stl$/i, ''), tris, false);
+  }).catch((err) => toast(err.message || 'Could not read that STL.'));
+}
+$('#openBtn').addEventListener('click', () => $('#fileIn').click());
+$('#fileIn').addEventListener('change', (e) => { openFile(e.target.files[0]); e.target.value = ''; });
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { dragDepth++; $('#drop').hidden = false; } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#drop').hidden = true; } });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; $('#drop').hidden = true; openFile(e.dataTransfer.files[0]); });
+$('#bedTestBtn').addEventListener('click', () => {
+  // squares are built at the real bed positions; keep them there
+  setModel('Bed test', bedTestCentered(), true);
+  $('#fileTris').textContent = 'five 30 mm squares, one layer';
+});
+function bedTestCentered() {
+  // The squares span most of the bed; placeModel centres the group, which keeps them where they belong.
+  return A.bedTestMesh(S);
+}
+function sampleStar() {
+  const t = [], P = 12, rings = 48, Ht = 56, twist = (75 * Math.PI) / 180;
+  const pt = (k, j) => { const f = k / rings, s = 1 - 0.22 * f + 0.06 * Math.sin(f * Math.PI), a = (j / P) * 2 * Math.PI + twist * f, r = (j % 2 ? 14 : 24) * s; return [r * Math.cos(a), r * Math.sin(a), Ht * f]; };
+  for (let k = 0; k < rings; k++) for (let j = 0; j < P; j++) { const a = pt(k, j), b = pt(k, j + 1), c = pt(k + 1, j + 1), d = pt(k + 1, j); t.push(...a, ...b, ...c, ...a, ...c, ...d); }
+  for (let j = 0; j < P; j++) { t.push(0, 0, 0, ...pt(0, j + 1), ...pt(0, j)); t.push(0, 0, Ht, ...pt(rings, j), ...pt(rings, j + 1)); }
+  return new Float32Array(t);
+}
+
+/* ---------- 3D ---------- */
+const view = $('#view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 4000);
+camera.up.set(0, 0, 1);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.12; controls.screenSpacePanning = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x666055, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-120, -200, 320); scene.add(sun);
+const plateGroup = new THREE.Group(); scene.add(plateGroup);
+let modelMesh = null, pvMain = null, pvInner = null, pvRibbon = null, pvTravel = null, pvOff = null;
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#888';
+const col = (v) => new THREE.Color(css(v));
+function buildPlate() {
+  for (const o of [...plateGroup.children]) { plateGroup.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
+  scene.background = col('--scene-bg');
+  const W = S.bedX, D = S.bedY, Hh = S.bedZ;
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: col('--plate'), roughness: 0.9 }));
+  plate.position.set(W / 2, D / 2, -0.05); plateGroup.add(plate);
+  const minor = [], major = [];
+  for (let x = 0; x <= W + 1e-6; x += 10) (x % 50 === 0 ? major : minor).push(x, 0, 0, x, D, 0);
+  for (let y = 0; y <= D + 1e-6; y += 10) (y % 50 === 0 ? major : minor).push(0, y, 0, W, y, 0);
+  for (const [arr, c] of [[minor, '--grid'], [major, '--grid-major']]) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    plateGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col(c) })));
+  }
+  const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, D, Hh)), new THREE.LineBasicMaterial({ color: col('--volume'), transparent: true, opacity: 0.45 }));
+  box.position.set(W / 2, D / 2, Hh / 2); plateGroup.add(box);
+  // origin marker with X+ and Y+ arrows
+  const o = S.origin === 'center' ? [W / 2, D / 2] : [0, 0];
+  const ax = new THREE.BufferGeometry(); ax.setAttribute('position', new THREE.Float32BufferAttribute([o[0], o[1], 0.1, o[0] + 18, o[1], 0.1, o[0], o[1], 0.1, o[0], o[1] + 18, 0.1], 3));
+  ax.setAttribute('color', new THREE.Float32BufferAttribute([...col('--c0').toArray(), ...col('--c0').toArray(), ...col('--c3').toArray(), ...col('--c3').toArray()], 3));
+  plateGroup.add(new THREE.LineSegments(ax, new THREE.LineBasicMaterial({ vertexColors: true })));
+  if (modelMesh) modelMesh.material.color = col('--model');
+}
+function updateModelMesh() {
+  if (modelMesh) { scene.remove(modelMesh); modelMesh.geometry.dispose(); modelMesh.material.dispose(); modelMesh = null; }
+  if (!M.placed) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(M.placed, 3)); g.computeVertexNormals();
+  modelMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: M.fits ? col('--model') : col('--err'), roughness: 0.6, metalness: 0.05, transparent: true, opacity: 1 }));
+  scene.add(modelMesh);
+  applyMode();
+}
+function fitCamera(kind) {
+  const W = S.bedX, D = S.bedY, h = Math.max(20, M.size[2] || 20);
+  const target = new THREE.Vector3(W / 2, D / 2, Math.min(h / 2, 60));
+  const big = Math.max(M.size[0] || 0, M.size[1] || 0, h);
+  const span = kind === 'top' ? Math.max(W, D) * 0.9 + h * 0.5 : Math.min(Math.max(W, D) * 0.9 + h * 0.5, Math.max(95, big * 1.55));
+  if (kind === 'top') camera.position.set(W / 2, D / 2 - 0.01, span * 1.55 + h);
+  else if (kind === 'front') camera.position.set(W / 2, D / 2 - span * 1.6, h * 0.6 + 10);
+  else camera.position.set(W / 2 - span * 0.6, D / 2 - span * 1.5, span * 1.15 + h * 0.4);
+  controls.target.copy(target); controls.update();
+}
+function resize() { const r = view.getBoundingClientRect(); if (!r.width || !r.height) return; renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
+const ro = new ResizeObserver(resize); ro.observe(view);
+let needsRender = true;
+controls.addEventListener('change', () => { needsRender = true; });
+(function loop() { requestAnimationFrame(loop); if (controls.update() || needsRender) { renderer.render(scene, camera); needsRender = false; } })();
+segFill($('#camSeg'), [['3d', '3D'], ['top', 'Top'], ['front', 'Front']], '', (v) => { fitCamera(v); needsRender = true; });
+const themeMo = new MutationObserver(() => { buildPlate(); if (out.preview) buildPreview(out.preview); needsRender = true; });
+themeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { buildPlate(); if (out.preview) buildPreview(out.preview); needsRender = true; });
+
+/* ---------- preview ---------- */
+const typeColors = () => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => col('--c' + i));
+function disposeObj(o) { if (!o) return; scene.remove(o); o.geometry.dispose(); o.material.dispose(); }
+function buildPreview(pv) {
+  [pvMain, pvInner, pvRibbon, pvTravel].forEach(disposeObj); pvMain = pvInner = pvRibbon = pvTravel = null;
+  const C = typeColors().map((c) => [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]);
+  let nm = 0, ni = 0;
+  for (const L of pv) for (const t of L.typ) (t >= 3 && t <= 5 ? ni++ : nm++);
+  const withInner = nm + ni <= 2500000;
+  const mk = (n) => ({ pos: new Float32Array(n * 6), colr: new Uint8Array(n * 6), off: [0] });
+  const a = mk(nm), b = mk(withInner ? ni : 0);
+  let ia = 0, ib = 0;
+  for (const L of pv) {
+    const z = L.z - L.h * 0.5;
+    for (let k = 0; k < L.typ.length; k++) {
+      const t = L.typ[k], inner = t >= 3 && t <= 5;
+      if (inner && !withInner) continue;
+      const T = inner ? b : a, i = inner ? ib++ : ia++, c = C[t];
+      T.pos.set([L.seg[k * 4], L.seg[k * 4 + 1], z, L.seg[k * 4 + 2], L.seg[k * 4 + 3], z], i * 6);
+      T.colr.set([c[0], c[1], c[2], c[0], c[1], c[2]], i * 6);
+    }
+    a.off.push(ia * 2); b.off.push(ib * 2);
+  }
+  const lines = (T) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(T.colr, 3, true)); return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true })); };
+  pvMain = lines(a); scene.add(pvMain);
+  if (withInner && ni) { pvInner = lines(b); scene.add(pvInner); }
+  pvOff = { a: a.off, b: b.off, withInner };
+  const r = $('#layerRange'); r.max = pv.length - 1;
+  if (+r.value > pv.length - 1 || out.resetLayer) { r.value = pv.length - 1; out.resetLayer = false; }
+  setLayer(+r.value);
+  applyMode();
+}
+function setLayer(n) {
+  const pv = out.preview; if (!pv || !pvOff) return;
+  n = Math.max(0, Math.min(pv.length - 1, n | 0));
+  $('#layerRange').value = n;
+  pvMain.geometry.setDrawRange(0, pvOff.a[n]);
+  if (pvInner) pvInner.geometry.setDrawRange(0, pvOff.b[n]);
+  disposeObj(pvRibbon); disposeObj(pvTravel); pvRibbon = pvTravel = null;
+  const L = pv[n], C = typeColors(), m = L.typ.length;
+  const pos = new Float32Array(m * 18), cl = new Float32Array(m * 18);
+  for (let k = 0; k < m; k++) {
+    const x0 = L.seg[k * 4], y0 = L.seg[k * 4 + 1], x1 = L.seg[k * 4 + 2], y1 = L.seg[k * 4 + 3], len = Math.hypot(x1 - x0, y1 - y0) || 1, hw = L.wid[k] * 0.5;
+    const nx = (-(y1 - y0) / len) * hw, ny = ((x1 - x0) / len) * hw, z = L.z;
+    const ex = ((x1 - x0) / len) * hw * 0.6, ey = ((y1 - y0) / len) * hw * 0.6;
+    const p = [x0 - ex + nx, y0 - ey + ny, z, x0 - ex - nx, y0 - ey - ny, z, x1 + ex - nx, y1 + ey - ny, z, x0 - ex + nx, y0 - ey + ny, z, x1 + ex - nx, y1 + ey - ny, z, x1 + ex + nx, y1 + ey + ny, z];
+    pos.set(p, k * 18);
+    const c = C[L.typ[k]];
+    for (let v = 0; v < 6; v++) cl.set([c.r, c.g, c.b], k * 18 + v * 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3));
+  pvRibbon = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  scene.add(pvRibbon);
+  if (L.trav.length) {
+    const tp = new Float32Array((L.trav.length / 4) * 6);
+    for (let k = 0; k < L.trav.length / 4; k++) tp.set([L.trav[k * 4], L.trav[k * 4 + 1], L.z + 0.05, L.trav[k * 4 + 2], L.trav[k * 4 + 3], L.z + 0.05], k * 6);
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3));
+    pvTravel = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: col('--c7'), transparent: true, opacity: 0.55 }));
+    scene.add(pvTravel);
+  }
+  const modelN = out.modelLayers || pv.length, raftN = pv.length - modelN;
+  const label = n < raftN ? `Raft ${n + 1}/${raftN}` : `Layer <b>${n - raftN + 1}</b> / ${modelN}`;
+  $('#layerRead').innerHTML = `${label} · Z ${L.z.toFixed(2)} mm`;
+  applyMode();
+}
+function applyMode() {
+  const pv = mode === 'preview' && out.preview && !out.stale;
+  if (modelMesh) { modelMesh.visible = !pv || !out.preview; modelMesh.material.opacity = 1; }
+  for (const o of [pvMain, pvInner, pvRibbon, pvTravel]) if (o) o.visible = !!pv;
+  $('#scrub').hidden = !pv;
+  needsRender = true;
+}
+function pickMode(v) { mode = v; segFill($('#modeSeg'), [['model', 'Model'], ['preview', 'Preview']], mode, pickMode); applyMode(); }
+segFill($('#modeSeg'), [['model', 'Model'], ['preview', 'Preview']], mode, pickMode);
+$('#layerRange').addEventListener('input', (e) => setLayer(+e.target.value));
+$('#layerDown').addEventListener('click', () => setLayer(+$('#layerRange').value - 1));
+$('#layerUp').addEventListener('click', () => setLayer(+$('#layerRange').value + 1));
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea, select')) return;
+  if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { setLayer(+$('#layerRange').value + (e.shiftKey ? 10 : 1)); e.preventDefault(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { setLayer(+$('#layerRange').value - (e.shiftKey ? 10 : 1)); e.preventDefault(); }
+});
+
+/* ---------- slicing ---------- */
+let worker = null, jobId = 0, timer = 0, useWorker = true;
+function makeWorker() {
+  try {
+    const w = new Worker('worker.js');
+    w.onmessage = onWorker;
+    w.onerror = (e) => { e.preventDefault?.(); if (useWorker) { useWorker = false; worker = null; scheduleSlice(0); } };
+    return w;
+  } catch { useWorker = false; return null; }
+}
+function scheduleSlice(delay) {
+  out.stale = true; applyMode();
+  $('#saveBtn').disabled = true;
+  renderWifi();
+  clearTimeout(timer);
+  if (!M.placed) return;
+  timer = setTimeout(startSlice, delay == null ? 450 : delay);
+}
+function startSlice() {
+  if (!M.placed) return;
+  const id = ++jobId;
+  showBusy('Slicing', 0);
+  const tris = M.placed.slice();
+  const settings = Object.assign({}, S);
+  if (useWorker) {
+    if (worker) worker.terminate();
+    worker = makeWorker();
+    if (worker) { worker.postMessage({ id, tris, settings, name: M.name }, [tris.buffer]); return; }
+  }
+  setTimeout(() => { // main-thread fallback
+    try {
+      const res = A.slice(tris, settings);
+      const g = A.toGcode(res, { name: M.name });
+      onWorker({ data: { id, type: 'done', bytes: new TextEncoder().encode(g.text), stats: g.stats, preview: A.preview(res), ms: res.ms, modelLayers: res.modelLayers } });
+    } catch (err) { onWorker({ data: { id, type: 'error', message: err.message } }); }
+  }, 30);
+}
+function onWorker(e) {
+  const d = e.data; if (d.id !== jobId) return;
+  if (d.type === 'progress') { showBusy(d.stage, d.p); return; }
+  hideBusy();
+  if (d.type === 'error') { toast('Slicing failed: ' + d.message); return; }
+  Object.assign(out, { bytes: d.bytes, stats: d.stats, preview: d.preview, stale: false, ms: d.ms, modelLayers: d.modelLayers });
+  out.resetLayer = true; // show the finished print after each slice
+  buildPreview(d.preview);
+  renderResult();
+}
+function showBusy(stage, p) { $('#busy').hidden = false; $('#busyText').textContent = stage + '…'; $('#busyBar').style.width = Math.round(p * 100) + '%'; }
+function hideBusy() { $('#busy').hidden = true; }
+
+/* ---------- result ---------- */
+function fmt(v, d) { return (+v).toFixed(d); }
+function fmtTime(s) { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; }
+function renderResult() {
+  const st = out.stats; if (!st) return;
+  $('#timeOut').textContent = fmtTime(st.time);
+  $('#timeSub').textContent = `${UI.material} · ${S.layerHeight} mm layers · ${st.layers} layers · sliced in ${(out.ms / 1000).toFixed(1)} s`;
+  $('#gOut').textContent = st.grams < 100 ? fmt(st.grams, 1) + ' g' : fmt(st.grams, 0) + ' g';
+  $('#mOut').textContent = fmt(st.filamentMM / 1000, 2) + ' m';
+  $('#costOut').textContent = '$' + fmt(st.cost, 2);
+  const tot = st.typeTime.reduce((a, b) => a + b, 0) || 1;
+  $('#breakdown').innerHTML = TYPE_LABEL.map((n, i) => ({ n, i, t: st.typeTime[i] })).filter((r) => r.t > 0.5).sort((a, b) => b.t - a.t)
+    .map((r) => `<div class="bd"><i style="background:var(--c${r.i})"></i><span>${esc(r.n)}</span><span class="v">${fmtTime(r.t * 1.12)}</span><span class="track"><i style="width:${((r.t / tot) * 100).toFixed(1)}%;background:var(--c${r.i})"></i></span></div>`).join('');
+  $('#saveBtn').disabled = !M.fits;
+  checks(); renderWifi();
+}
+
+/* ---------- checks ---------- */
+function checks() {
+  const n = [];
+  if (!M.src) n.push(['', 'Open an STL to slice it.']);
+  if (M.src && !M.fits) n.push(['err', `<b>Too big for the bed.</b> The model is ${fmt(M.size[0], 0)} × ${fmt(M.size[1], 0)} × ${fmt(M.size[2], 0)} mm and the Aries takes ${S.bedX} × ${S.bedY} × ${S.bedZ} mm. Scale it down, use fewer copies, or split it in PlateCraft.`]);
+  if (Math.max(S.nozzleTemp, S.firstNozzleTemp) > 240) n.push(['err', '<b>Nozzle above 240 °C.</b> The Aries hotend is PTFE-lined, and the tube breaks down above about 240 °C.']);
+  if (M.src && S.support === 'off' && M.overhang > 25) n.push(['warn', `<b>Overhangs found.</b> About ${fmt(M.overhang / 100, 1)} cm² of the model faces down past ${S.supportAngle}° and will sag without support.`, ['Turn on supports', () => { S.support = 'plate'; changed(true); }]]);
+  if (M.src && M.size[2] > 3 * Math.min(M.size[0], M.size[1]) && S.adhesion !== 'brim' && S.adhesion !== 'raft') n.push(['warn', '<b>Tall and narrow.</b> A brim helps it stay on the glass.', ['Use a brim', () => { S.adhesion = 'brim'; changed(true); }]]);
+  if (S.firstLayerHeight > S.nozzle * 0.8) n.push(['warn', `<b>Thick first layer.</b> ${S.firstLayerHeight} mm is a lot for a ${S.nozzle} mm nozzle; it may not stick.`]);
+  if (S.lineWidth < S.nozzle * 0.9 || S.lineWidth > S.nozzle * 1.6) n.push(['warn', `<b>Unusual line width.</b> ${S.lineWidth} mm with a ${S.nozzle} mm nozzle; ${fmt(S.nozzle * 1.05, 2)} mm is typical.`]);
+  if (UI.material === 'ABS') n.push(['warn', '<b>ABS on an open printer.</b> Drafts make it curl. Cover the open sides, and use a brim or raft.']);
+  if (S.origin !== 'center') n.push(['warn', '<b>Origin set to the corner.</b> Working Aries setups use the bed centre. Print the Bed test to confirm before a long print.']);
+  if (M.src && M.fits && out.stats && !out.stale) n.push(['ok', `<b>Ready.</b> Everything sits on the ${S.bedX} × ${S.bedY} mm bed, from X ${fmt(out.stats.min[0], 0)} to ${fmt(out.stats.max[0], 0)} and Y ${fmt(out.stats.min[1], 0)} to ${fmt(out.stats.max[1], 0)} in printer coordinates.`]);
+  const box = $('#notes');
+  box.innerHTML = n.map(([c, h, act], i) => `<div class="note ${c}"><span>${h}</span>${act ? `<button class="btn" data-i="${i}">${esc(act[0])}</button>` : ''}</div>`).join('');
+  box.onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) n[+b.dataset.i][2][1](); };
+}
+
+/* ---------- saving ---------- */
+let downloads = null;
+window.claude?.use?.('downloads').then((d) => { downloads = d; updateSaveHint(); }).catch(() => {});
+function updateSaveHint() { $('#saveHint').textContent = downloads ? 'Saves a .zip with the .gcode inside, because this viewer only saves certain file types. Settings change the slice automatically.' : 'Plain .gcode for a USB stick. Settings change the slice automatically.'; }
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+async function deflate(data) {
+  if (typeof CompressionStream !== 'function') return null;
+  try { return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); } catch { return null; }
+}
+async function zipFiles(files) {
+  const d = new Date();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const parts = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const nm = new TextEncoder().encode(f.name), crc = crc32(f.data);
+    let comp = await deflate(f.data), method = 8;
+    if (!comp || comp.length >= f.data.length) { comp = f.data; method = 0; }
+    const head = (central) => {
+      const v = new DataView(new ArrayBuffer(central ? 46 : 30)); let o = 0;
+      const u32 = (x) => { v.setUint32(o, x, true); o += 4; }, u16 = (x) => { v.setUint16(o, x, true); o += 2; };
+      u32(central ? 0x02014b50 : 0x04034b50); if (central) u16(20); u16(20); u16(0x0800); u16(method); u16(time); u16(date); u32(crc); u32(comp.length); u32(f.data.length); u16(nm.length); u16(0);
+      if (central) { u16(0); u16(0); u16(0); u32(0); u32(offset); }
+      return v;
+    };
+    central.push(head(true), nm);
+    parts.push(head(false), nm, comp);
+    offset += 30 + nm.length + comp.length;
+  }
+  const cdSize = central.reduce((a, p) => a + p.byteLength, 0);
+  const eo = new DataView(new ArrayBuffer(22));
+  eo.setUint32(0, 0x06054b50, true); eo.setUint16(8, files.length, true); eo.setUint16(10, files.length, true); eo.setUint32(12, cdSize, true); eo.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, eo], { type: 'application/zip' });
+}
+const zipOne = (name, data) => zipFiles([{ name, data }]);
+const safeName = () => (M.name || 'print').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'print';
+$('#saveBtn').addEventListener('click', async () => {
+  if (!out.bytes || out.stale) return;
+  const base = `${safeName()}_${UI.material}_${S.layerHeight}mm`;
+  if (downloads) {
+    const btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Packing…';
+    try {
+      const zip = await zipOne(base + '.gcode', out.bytes);
+      await downloads.save({ filename: base + '.zip', data: zip });
+      toast('Saved. Unzip it and copy the .gcode to the USB stick.');
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'declined') toast('Not saved.');
+      else if (code === 'rate_limited') toast('A save is already waiting for you. Try again in a moment.');
+      else if (code === 'host_unavailable') toast('This app cannot save files. Open the page in a browser on a computer.');
+      else toast('Could not save here: ' + ((err && err.message) || 'unknown error'));
+    } finally { btn.textContent = 'Save G-code'; btn.disabled = false; }
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([out.bytes], { type: 'text/plain' }));
+  const a = document.createElement('a'); a.href = url; a.download = base + '.gcode'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Saved ' + base + '.gcode');
+});
+
+/* ---------- Wi-Fi via Aries Link ---------- */
+const LINK = { on: false, ip: store.get('aries-link-ip') || '', status: null, job: null, poll: 0, armed: null, armT: 0, busy: false };
+async function api(path, opts) {
+  const o = Object.assign({}, opts || {});
+  o.headers = Object.assign({ 'X-Aries-Link': '1' }, o.headers || {});
+  const r = await fetch(path, o);
+  let j = null; try { j = await r.json(); } catch {}
+  if (!r.ok || !j) throw new Error((j && j.error) || 'Aries Link did not answer (' + r.status + ').');
+  return j;
+}
+const fmtMB = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+const STATE_TEXT = { READY: 'Ready', BUILDING_FROM_SD: 'Printing', BUILDING_COMPLETED: 'Finished', PAUSED: 'Paused', BUSY: 'Busy', HEATING: 'Heating' };
+function pill(text, cls) { const p = $('#linkPill'); p.textContent = text; p.className = 'pill' + (cls ? ' ' + cls : ''); }
+function renderWifi() {
+  $('#wifiOn').hidden = !LINK.on; $('#wifiOff').hidden = LINK.on;
+  if (!LINK.on) { pill('Needs Aries Link'); return; }
+  const st = LINK.status, job = LINK.job;
+  const printing = st && /BUILDING|PAUSED/.test(st.state || '') && st.state !== 'BUILDING_COMPLETED';
+  const paused = st && st.state === 'PAUSED';
+  const sending = job && /queued|connecting|uploading|starting/.test(job.state);
+  if (!LINK.ip) pill('Add the printer');
+  else if (LINK.err) pill('Not reachable', 'err');
+  else if (!st) pill('Connecting…', 'work');
+  else if (st.busy) pill('Busy', 'work');
+  else pill(STATE_TEXT[st.state] || st.state || 'Connected', printing ? 'work' : 'ok');
+  $('#pstat').hidden = !(st && st.nozzle != null);
+  if (st && st.nozzle != null) {
+    $('#pNozzle').textContent = `${Math.round(st.nozzle)}${st.nozzleTarget ? ' / ' + Math.round(st.nozzleTarget) : ''} °C`;
+    $('#pBed').textContent = `${Math.round(st.bed ?? 0)}${st.bedTarget ? ' / ' + Math.round(st.bedTarget) : ''} °C`;
+  }
+  const jb = $('#jobBox');
+  if (sending) {
+    jb.hidden = false;
+    const pct = job.total ? (job.sent / job.total) * 100 : 0;
+    $('#jobText').textContent = job.state === 'uploading' ? `Sending ${fmtMB(job.sent)} of ${fmtMB(job.total)}` : job.state === 'starting' ? 'Starting the print' : 'Connecting to the printer';
+    $('#jobPct').textContent = Math.round(pct) + '%'; $('#jobBar').style.width = pct.toFixed(1) + '%';
+  } else if (printing && st.percent != null) {
+    jb.hidden = false;
+    $('#jobText').textContent = (paused ? 'Paused' : 'Printing') + (st.file ? ' ' + st.file : '') + (st.layer ? ` · layer ${st.layer}/${st.layers}` : '');
+    $('#jobPct').textContent = Math.round(st.percent) + '%'; $('#jobBar').style.width = st.percent + '%';
+  } else jb.hidden = true;
+  const ready = !!(LINK.ip && out.bytes && !out.stale && M.fits && !sending);
+  $('#sendBtn').disabled = !ready || printing; $('#uploadBtn').disabled = !ready || printing;
+  $('#sendBtn').textContent = LINK.armed === 'send' ? 'Bed clear? Click to start' : 'Send and print';
+  $('#sendBtn').classList.toggle('armed', LINK.armed === 'send');
+  $('#pauseBtn').hidden = !printing || paused; $('#resumeBtn').hidden = !paused; $('#cancelBtn').hidden = !printing;
+  $('#cancelBtn').textContent = LINK.armed === 'cancel' ? 'Click again to cancel' : 'Cancel print';
+  $('#cancelBtn').classList.toggle('armed', LINK.armed === 'cancel');
+  if (LINK.err) $('#wifiHint').textContent = LINK.err;
+  else if (job && job.state === 'error') $('#wifiHint').textContent = job.message;
+  else if (job && job.state === 'printing') $('#wifiHint').textContent = `Sent ${job.name} in ${job.seconds} s and started printing.`;
+  else if (job && job.state === 'uploaded') $('#wifiHint').textContent = `Saved ${job.name} on the printer. Start it from the printer's menu.`;
+  else $('#wifiHint').textContent = 'Close VoxelMaker first: the Aries takes one connection at a time.';
+}
+async function pollStatus() {
+  clearTimeout(LINK.poll);
+  if (!LINK.on || !LINK.ip) { renderWifi(); return; }
+  if (!document.hidden && !(LINK.job && /queued|connecting|uploading|starting/.test(LINK.job.state))) {
+    try { const st = await api('/api/status?ip=' + encodeURIComponent(LINK.ip)); if (!st.busy) LINK.status = st; LINK.err = ''; }
+    catch (e) { LINK.err = e.message; LINK.status = null; }
+    renderWifi();
+  }
+  LINK.poll = setTimeout(pollStatus, LINK.status && /BUILDING|PAUSED/.test(LINK.status.state || '') ? 5000 : 8000);
+}
+function setIp(ip) { LINK.ip = ip.trim(); store.set('aries-link-ip', LINK.ip); $('#ipIn').value = LINK.ip; LINK.status = null; LINK.err = ''; renderWifi(); pollStatus(); }
+$('#ipIn').addEventListener('change', (e) => setIp(e.target.value));
+$('#findBtn').addEventListener('click', async () => {
+  const b = $('#findBtn'); b.disabled = true; b.textContent = 'Looking…';
+  try {
+    const r = await api('/api/scan');
+    const list = $('#foundList');
+    if (!r.printers.length) { list.hidden = false; list.innerHTML = `<p class="hint">No printer answered on ${esc(r.networks.join(', ') || 'this network')}. Check the Aries is on the same Wi-Fi and type the IP from its Info screen.</p>`; }
+    else if (r.printers.length === 1) { list.hidden = true; setIp(r.printers[0].ip); toast('Found ' + r.printers[0].machine + ' at ' + r.printers[0].ip); }
+    else { list.hidden = false; list.innerHTML = r.printers.map((p) => `<button class="btn" data-ip="${esc(p.ip)}">${esc(p.machine)} ${esc(p.name)} · ${esc(p.ip)}</button>`).join(''); list.onclick = (e) => { const x = e.target.closest('[data-ip]'); if (x) { list.hidden = true; setIp(x.dataset.ip); } }; }
+  } catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = 'Find';
+});
+function arm(what) { LINK.armed = what; clearTimeout(LINK.armT); LINK.armT = setTimeout(() => { LINK.armed = null; renderWifi(); }, 6000); renderWifi(); }
+async function send(start) {
+  if (!out.bytes || out.stale) return;
+  LINK.armed = null;
+  const name = `${safeName()}_${UI.material}_${S.layerHeight}mm`;
+  try {
+    LINK.job = { state: 'queued', sent: 0, total: out.bytes.length }; renderWifi();
+    let job = await api(`/api/send?ip=${encodeURIComponent(LINK.ip)}&name=${encodeURIComponent(name)}&start=${start ? 1 : 0}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: out.bytes });
+    LINK.job = job; renderWifi();
+    while (/queued|connecting|uploading|starting/.test(job.state)) {
+      await new Promise((r) => setTimeout(r, 400));
+      job = await api('/api/job?id=' + job.id); LINK.job = job; renderWifi();
+    }
+    if (job.state === 'error') toast(job.message);
+    else toast(start ? 'Sent. The Aries is starting your print.' : 'Saved on the printer.');
+  } catch (e) { LINK.job = { state: 'error', message: e.message }; toast(e.message); }
+  renderWifi(); pollStatus();
+}
+$('#sendBtn').addEventListener('click', () => { if (LINK.armed === 'send') send(true); else arm('send'); });
+$('#uploadBtn').addEventListener('click', () => send(false));
+async function control(action) {
+  try { await api(`/api/control?ip=${encodeURIComponent(LINK.ip)}&action=${action}`, { method: 'POST' }); toast(action === 'cancel' ? 'Print cancelled.' : action === 'pause' ? 'Pausing.' : 'Resuming.'); }
+  catch (e) { toast(e.message); }
+  LINK.armed = null; setTimeout(pollStatus, 800);
+}
+$('#pauseBtn').addEventListener('click', () => control('pause'));
+$('#resumeBtn').addEventListener('click', () => control('resume'));
+$('#cancelBtn').addEventListener('click', () => { if (LINK.armed === 'cancel') control('cancel'); else arm('cancel'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
+api('/api/hello').then((h) => {
+  LINK.on = true;
+  if (!LINK.ip && h.default) LINK.ip = h.default;
+  $('#ipIn').value = LINK.ip;
+  $('#saveHint').textContent = 'Plain .gcode for a USB stick, or send it over Wi-Fi below.';
+  renderWifi(); pollStatus();
+}).catch(() => { LINK.on = false; renderWifi(); });
+
+// Aries Link bundle for the hosted page
+const BAT = ['@echo off', 'title Aries Link', 'cd /d "%~dp0"', 'where py >nul 2>nul', 'if %errorlevel%==0 (', '  py -3 aries_link.py %*', '  goto done', ')', 'where python >nul 2>nul', 'if %errorlevel%==0 (', '  python aries_link.py %*', '  goto done', ')', 'echo.', 'echo Python 3 is needed and was not found.', 'echo Install it from https://www.python.org/downloads/ and tick "Add python.exe to PATH",', 'echo then double-click this file again.', 'start "" https://www.python.org/downloads/', ':done', 'echo.', 'pause', ''].join('\r\n');
+const BAT_LAN = ['@echo off', 'cd /d "%~dp0"', 'call "Start Aries Link.bat" --lan', ''].join('\r\n');
+$('#getLinkBtn').addEventListener('click', async () => {
+  const b = $('#getLinkBtn'); b.disabled = true; b.textContent = 'Packing…';
+  try {
+    const names = ['aries_link.py', 'README.txt', 'index.html', 'slicer.js', 'worker.js', 'clipper.js'];
+    const files = [];
+    for (const n of names) { const r = await fetch(n, { cache: 'no-cache' }); if (!r.ok) throw new Error('Could not read ' + n); files.push({ name: 'AriesLink/' + n, data: new Uint8Array(await r.arrayBuffer()) }); }
+    files.push({ name: 'AriesLink/Start Aries Link.bat', data: new TextEncoder().encode(BAT) });
+    files.push({ name: 'AriesLink/Start Aries Link (phones too).bat', data: new TextEncoder().encode(BAT_LAN) });
+    const zip = await zipFiles(files);
+    if (downloads) { await downloads.save({ filename: 'AriesLink.zip', data: zip }); toast('Saved. Unzip it and double-click Start Aries Link.bat.'); }
+    else { const url = URL.createObjectURL(zip); const a = document.createElement('a'); a.href = url; a.download = 'AriesLink.zip'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); }
+  } catch (err) { if (!(err && err.code === 'declined')) toast('Could not save: ' + ((err && err.message) || 'unknown error')); }
+  b.disabled = false; b.textContent = 'Get Aries Link (.zip)';
+});
+
+let toastT = 0;
+function toast(msg) { let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); } t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 4200); }
+
+/* ---------- start ---------- */
+renderSimple(); renderGroups(); buildPlate(); resize(); fitCamera(); checks(); updateSaveHint();
+setModel('Twisted star', sampleStar(), true);
+}
+</script>
+</body>
+</html>
