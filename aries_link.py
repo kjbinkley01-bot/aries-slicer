@@ -23,14 +23,26 @@ from the Aries 1.1.3 firmware:
     ~M23 0:/user/<name>          start printing that file
     ~M24 / ~M25 / ~M26           resume / pause / cancel
     ~M602                        release control
+    ~M114                        head position
+    ~M104 / ~M140 / ~M106 / ~M107  heater targets and part fan (used by the health tests)
+    ~G28 / ~G90 / ~G1 / ~M18     home, absolute moves, motors off (used by the leveling helper)
+
+Diagnostics: while the page is open or a print is running, a monitor samples
+temperatures, state and progress every few seconds. Prints sent from Aries
+Slice are indexed (byte offset -> layer, feature, fan, flow), so every sample
+can be matched to what the printer was doing at that moment. History, logs and
+test baselines are kept in a "data" folder next to this script.
 """
 import argparse
+import bisect
+import collections
 import ipaddress
 import json
 import os
 import re
 import select
 import socket
+import statistics
 import struct
 import sys
 import threading
@@ -42,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 PRINTER_PORT = 8899
 CHUNK = 4096
 MAGIC = 0x5A5AA5A5
@@ -56,6 +68,9 @@ WEB_FILES = {
     "/clipper.js": ("clipper.js", "text/javascript; charset=utf-8"),
 }
 MAX_UPLOAD = 512 * 1024 * 1024
+DATA_DIR = os.environ.get("ARIES_LINK_DATA") or os.path.join(HERE, "data")
+FILAMENT_AREA = 3.14159265 * (1.75 / 2) ** 2
+TIME_SCALE = float(os.environ.get("ARIES_LINK_TIME_SCALE") or 1)  # tests only: shortens health-test waits
 
 
 class PrinterError(Exception):
@@ -141,6 +156,13 @@ class Printer:
         prog = self.cmd("~M27")
         return parse_status(info, temps, state, prog)
 
+    def temps(self):
+        return parse_temps(self.cmd("~M105"))
+
+    def state(self):
+        m = re.search(r"MachineStatus:\s*([A-Z_]+)", self.cmd("~M119"))
+        return m.group(1) if m else None
+
     def upload(self, name, data, on_progress=None):
         reply = self.cmd(f"~M28 {len(data)} 0:/user/{name}", timeout=10)
         if "out of space" in reply.lower():
@@ -202,6 +224,16 @@ def parse_status(info, temps, state, prog):
     if m:
         out["layer"], out["layers"] = int(m.group(1)), int(m.group(2))
     return out
+
+
+def parse_temps(text):
+    def num(pat):
+        m = re.search(pat, text)
+        return float(m.group(1)) if m else None
+    return {
+        "n": num(r"T0:\s*(-?\d+(?:\.\d+)?)"), "nt": num(r"T0:\s*-?\d+(?:\.\d+)?\s*/\s*(-?\d+(?:\.\d+)?)"),
+        "b": num(r"B:\s*(-?\d+(?:\.\d+)?)"), "bt": num(r"B:\s*-?\d+(?:\.\d+)?\s*/\s*(-?\d+(?:\.\d+)?)"),
+    }
 
 
 def safe_name(name):
@@ -286,12 +318,842 @@ JOBS_LOCK = threading.Lock()
 PRINTER_LOCK = threading.Lock()
 
 
+# ---------------------------------------------------------------------------
+# Storage: small JSON files in DATA_DIR (history, upkeep, test baselines, G-code indexes, print logs)
+# ---------------------------------------------------------------------------
+STORE_LOCK = threading.Lock()
+
+
+def data_path(*parts):
+    path = os.path.join(DATA_DIR, *parts)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
+
+
+def load_json(name, default):
+    try:
+        with open(data_path(name), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save_json(name, obj):
+    path = data_path(name)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------------------
+# G-code index: byte offset -> layer, feature, fan, flow, estimated time
+# ---------------------------------------------------------------------------
+TYPE_CODES = ["WALL-OUTER", "WALL-INNER", "SKIN", "FILL", "SUPPORT", "SUPPORT-INTERFACE", "SKIRT"]
+TYPE_LABELS = ["outer wall", "inner wall", "top/bottom", "infill", "support", "support roof", "skirt/brim/raft", "travel", "start/end"]
+MOVE_RE = re.compile(rb"([XYZEF])(-?\d+(?:\.\d+)?)")
+INDEXES = {}
+
+
+def gcode_index(data, name=""):
+    """Read G-code once and record where each layer and feature starts, so progress bytes can be explained."""
+    layers = []      # [byte, layer, z, est_seconds_at_end]
+    segs = []        # [byte, layer, type, fan(0-1), flow mm3/s]
+    header = {}
+    layer, z, typ, fan = -1, 0.0, 8, 0.0
+    x = y = 0.0
+    e = 0.0
+    feed = 1500.0
+    seg_vol = seg_time = 0.0
+    off = 0
+    relative_e = False
+
+    def close_seg():
+        if segs and seg_time > 0:
+            segs[-1][4] = round(seg_vol / seg_time, 2)
+
+    def open_seg(at):
+        nonlocal seg_vol, seg_time
+        close_seg()
+        seg_vol = seg_time = 0.0
+        segs.append([at, layer, typ, fan, 0.0])
+
+    open_seg(0)
+    for raw in data.split(b"\n"):
+        line = raw.strip()
+        start = off
+        off += len(raw) + 1
+        if not line:
+            continue
+        c = line[:1]
+        if c == b";":
+            if line.startswith(b";LAYER:"):
+                try:
+                    layer = int(line[7:])
+                except ValueError:
+                    continue
+                typ = 8
+                layers.append([start, layer, z, None])
+                open_seg(start)
+            elif line.startswith(b";Z:") and layers:
+                try:
+                    z = float(line[3:])
+                    layers[-1][2] = z
+                except ValueError:
+                    pass
+            elif line.startswith(b";TYPE:"):
+                code = line[6:].decode("ascii", "replace")
+                typ = TYPE_CODES.index(code) if code in TYPE_CODES else 8
+                open_seg(start)
+            elif line.startswith(b";TIME_ELAPSED:") and layers:
+                try:
+                    layers[-1][3] = float(line[14:])
+                except ValueError:
+                    pass
+            elif line.startswith(b";TIME:"):
+                header["est_seconds"] = float(line[6:] or 0)
+            elif line.startswith(b";Filament weight:"):
+                m = re.search(rb"([\d.]+)", line)
+                header["grams"] = float(m.group(1)) if m else None
+            elif line.startswith(b";Filament used:"):
+                m = re.search(rb"([\d.]+)", line)
+                header["filament_m"] = float(m.group(1)) if m else None
+            continue
+        if c == b"M":
+            if line.startswith(b"M106"):
+                m = re.search(rb"S(\d+)", line)
+                fan = round(int(m.group(1)) / 255, 2) if m else 1.0
+                open_seg(start)
+            elif line.startswith(b"M107"):
+                fan = 0.0
+                open_seg(start)
+            elif line.startswith(b"M83"):
+                relative_e = True
+            elif line.startswith(b"M82"):
+                relative_e = False
+            continue
+        if c == b"G" and (line.startswith(b"G1 ") or line.startswith(b"G0 ")):
+            nx, ny, ne = x, y, None
+            for k, v in MOVE_RE.findall(line.split(b";")[0]):
+                if k == b"X":
+                    nx = float(v)
+                elif k == b"Y":
+                    ny = float(v)
+                elif k == b"E":
+                    ne = float(v)
+                elif k == b"F":
+                    feed = float(v) or feed
+            d = ((nx - x) ** 2 + (ny - y) ** 2) ** 0.5
+            if ne is not None:
+                de = ne if relative_e else ne - e
+                if de > 0 and d > 0:
+                    seg_vol += de * FILAMENT_AREA
+                    seg_time += d / (feed / 60.0)
+                if not relative_e:
+                    e = ne
+            x, y = nx, ny
+        elif line.startswith(b"G92"):
+            m = re.search(rb"E(-?[\d.]+)", line)
+            if m:
+                e = float(m.group(1))
+    close_seg()
+    # fill missing layer times by spreading the total evenly
+    total = header.get("est_seconds") or 0
+    for i, L in enumerate(layers):
+        if L[3] is None:
+            L[3] = total * (i + 1) / max(1, len(layers))
+    segs = [s for i, s in enumerate(segs) if i + 1 >= len(segs) or segs[i + 1][0] > s[0]]
+    return {"name": name, "size": len(data), "layers": layers, "segs": segs,
+            "est_seconds": total, "grams": header.get("grams"), "filament_m": header.get("filament_m")}
+
+
+def remember_index(name, data):
+    try:
+        idx = gcode_index(data, name)
+    except Exception as e:  # an index is a nice-to-have; never block a print on it
+        sys.stderr.write(f"  could not index {name}: {e}\n")
+        return None
+    INDEXES[name] = idx
+    try:
+        save_json(os.path.join("index", name + ".json"), idx)
+    except OSError:
+        pass
+    return idx
+
+
+def find_index(name, size=None):
+    if not name:
+        return None
+    idx = INDEXES.get(name) or load_json(os.path.join("index", safe_name(name) + ".json"), None)
+    if idx:
+        INDEXES[name] = idx
+    return idx
+
+
+def where_in(idx, byte):
+    """Layer, feature, fan, flow and estimated elapsed seconds at a byte offset."""
+    if not idx or byte is None:
+        return {}
+    segs, layers = idx["segs"], idx["layers"]
+    i = bisect.bisect_right([s[0] for s in segs], byte) - 1 if segs else -1
+    out = {}
+    if i >= 0:
+        sg = segs[i]
+        out.update(ly=sg[1], ty=sg[2], fan=sg[3], fl=sg[4])
+    if layers:
+        j = bisect.bisect_right([L[0] for L in layers], byte) - 1
+        if j >= 0:
+            t0 = layers[j - 1][3] if j > 0 else 0
+            b0, b1 = layers[j][0], layers[j + 1][0] if j + 1 < len(layers) else idx["size"]
+            frac = (byte - b0) / max(1, b1 - b0)
+            out["est"] = round(t0 + (layers[j][3] - t0) * min(1, max(0, frac)), 1)
+            out["z"] = layers[j][2]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Analysis: turn samples from one print into findings people can act on
+# ---------------------------------------------------------------------------
+def _steady(samples, key, target_key, tol):
+    """Samples taken after the heater first reached its target, while the target stayed the same."""
+    out, reached, last_target = [], False, None
+    for s in samples:
+        tv, tg = s.get(key), s.get(target_key)
+        if tv is None or not tg:
+            reached, last_target = False, tg
+            continue
+        if tg != last_target:
+            reached, last_target = False, tg
+        if not reached and tv >= tg - tol:
+            reached = True
+        if reached:
+            out.append(s)
+    return out
+
+
+def finding(level, kind, title, detail, **evidence):
+    return {"level": level, "kind": kind, "title": title, "detail": detail, "evidence": evidence}
+
+
+def analyze(samples, idx=None, events=()):
+    """Rules over one print's samples. Levels: ok, info, warn, bad."""
+    out = []
+    metrics = {}
+    printing = [s for s in samples if s.get("s") in ("BUILDING_FROM_SD", "PAUSED")]
+    if len(printing) < 5:
+        return {"findings": out, "metrics": metrics}
+
+    # Nozzle: how far below target, and when
+    noz = [s for s in _steady(printing, "n", "nt", 2) if s.get("s") == "BUILDING_FROM_SD"]
+    # Readings that jump 10 °C or more between samples with no change of target. Real temperatures can't move that
+    # fast, so these are sensor glitches (a loose thermistor): count them, then leave them out of the other rules.
+    jumps, glitch = 0, set()
+    for i in range(1, len(noz)):
+        a, b = noz[i - 1], noz[i]
+        if a.get("nt") == b.get("nt") and b["t"] - a["t"] <= 4 and abs(b["n"] - a["n"]) >= 10:
+            jumps += 1
+            glitch.add(i if abs(b["n"] - b["nt"]) > abs(a["n"] - a["nt"]) else i - 1)
+    noz = [s for i, s in enumerate(noz) if i not in glitch]
+    if len(noz) >= 10:
+        errs = [s["n"] - s["nt"] for s in noz]
+        sd = statistics.pstdev(errs)
+        metrics["nozzle_sd"] = round(sd, 2)
+        metrics["nozzle_min_err"] = round(min(errs), 1)
+        sag = [s for s in noz if s["n"] < s["nt"] - 4]
+        share = len(sag) / len(noz)
+        metrics["nozzle_sag_share"] = round(share, 3)
+        if sag and share >= 0.03:
+            by_type = collections.Counter(s.get("ty", 8) for s in sag)
+            all_type = collections.Counter(s.get("ty", 8) for s in noz)
+            worst_t, _ = max(by_type.items(), key=lambda kv: kv[1] / max(1, all_type[kv[0]]))
+            fan_on = [s for s in noz if (s.get("fan") or 0) > 0]
+            fan_off = [s for s in noz if not (s.get("fan") or 0)]
+            sag_on = sum(1 for s in fan_on if s["n"] < s["nt"] - 4) / max(1, len(fan_on))
+            sag_off = sum(1 for s in fan_off if s["n"] < s["nt"] - 4) / max(1, len(fan_off))
+            flows = sorted(s.get("fl") or 0 for s in noz)
+            p75 = flows[int(len(flows) * 0.75)] if flows else 0
+            sag_flow = statistics.mean([s.get("fl") or 0 for s in sag])
+            worst = min(s["n"] - s["nt"] for s in sag)
+            if len(fan_on) >= 5 and len(fan_off) >= 5 and sag_on > 2 * sag_off + 0.05:
+                out.append(finding("warn", "cooling", "The part fan is cooling the nozzle",
+                                   f"The nozzle dropped up to {abs(worst):.0f} °C below target, mostly while the part fan was on "
+                                   f"({sag_on:.0%} of fan-on time vs {sag_off:.0%} with it off). Check the silicone sock on the heater block "
+                                   "and that the fan duct points at the part, not the nozzle. The Fan test can confirm it.",
+                                   fan_on_share=round(sag_on, 3), fan_off_share=round(sag_off, 3), worst=round(worst, 1)))
+            elif p75 > 0 and sag_flow >= p75:
+                out.append(finding("warn", "melt", f"The hotend can't keep up during {TYPE_LABELS[worst_t]}",
+                                   f"The nozzle fell up to {abs(worst):.0f} °C below target while pushing about {sag_flow:.1f} mm³/s. "
+                                   "That can under-extrude. Lower the infill or wall speed, or raise the nozzle temperature 5-10 °C.",
+                                   flow=round(sag_flow, 1), worst=round(worst, 1), feature=TYPE_LABELS[worst_t]))
+            else:
+                out.append(finding("warn", "nozzle_low", "The nozzle ran below its target",
+                                   f"{share:.0%} of the print was more than 4 °C under target (worst {abs(worst):.0f} °C), "
+                                   f"most often during {TYPE_LABELS[worst_t]}. Run the Heater test to see if the heater is weakening.",
+                                   share=round(share, 3), worst=round(worst, 1)))
+        if sd > 2.5:
+            out.append(finding("warn", "nozzle_swing", "Nozzle temperature is swinging",
+                               f"It varied ±{sd:.1f} °C around the target. Steady is under ±1.5 °C. Swings show up as banding; "
+                               "check the thermistor is seated and the heater block isn't in a draft.", sd=round(sd, 2)))
+        metrics["nozzle_jumps"] = jumps
+        if jumps:
+            out.append(finding("bad", "thermistor", "Nozzle reading jumped suddenly",
+                               f"The nozzle temperature jumped 10 °C or more between readings {jumps} time(s) with no change in target. "
+                               "Real temperatures can't move that fast; this usually means a loose thermistor or a damaged wire. "
+                               "Check it before long prints.", jumps=jumps))
+        if not any(f["kind"] in ("cooling", "melt", "nozzle_low", "nozzle_swing", "thermistor") for f in out):
+            out.append(finding("ok", "nozzle_ok", "Nozzle temperature steady", f"Held within ±{max(0.5, sd):.1f} °C of target.", sd=round(sd, 2)))
+
+    # Bed
+    bed = [s for s in _steady(printing, "b", "bt", 2) if s.get("s") == "BUILDING_FROM_SD"]
+    heated = [s for s in printing if (s.get("bt") or 0) > 0 and s.get("b") is not None]
+    if len(heated) >= 20 and len(bed) < 0.1 * len(heated):
+        peak = max(s["b"] for s in heated)
+        out.append(finding("bad", "bed_never", "The bed never reached its target",
+                           f"It peaked at {peak:.0f} °C against {heated[-1]['bt']:.0f} °C. Expect poor sticking and warping. "
+                           "Check the room isn't cold or drafty, and run the Bed test.", peak=round(peak, 1)))
+    elif len(bed) >= 10:
+        errs = [s["b"] - s["bt"] for s in bed]
+        sd = statistics.pstdev(errs)
+        low = sum(1 for v in errs if v < -3) / len(errs)
+        metrics["bed_sd"], metrics["bed_low_share"] = round(sd, 2), round(low, 3)
+        if low > 0.1:
+            out.append(finding("warn", "bed_low", "The bed couldn't hold its temperature",
+                               f"It was more than 3 °C under target for {low:.0%} of the print. A cold room or a draft is the usual cause; "
+                               "an enclosure or a cardboard box around the printer helps.", share=round(low, 3)))
+        elif sd > 1.5:
+            out.append(finding("warn", "bed_swing", "Bed temperature is swinging", f"It varied ±{sd:.1f} °C around the target.", sd=round(sd, 2)))
+        else:
+            out.append(finding("ok", "bed_ok", "Bed temperature steady", f"Held within ±{max(0.5, sd):.1f} °C of target.", sd=round(sd, 2)))
+
+    # Pace: actual time against the slicer's estimate at the same byte
+    run = [s for s in printing if s.get("est") is not None]
+    if idx and len(run) >= 10 and run[-1].get("d"):
+        t_start = printing[0]["t"]
+        paused = 0.0
+        for a, b in zip(printing, printing[1:]):
+            if a.get("s") == "PAUSED":
+                paused += b["t"] - a["t"]
+        actual = run[-1]["t"] - t_start - paused
+        est = run[-1]["est"]
+        progress = run[-1]["d"] / max(1, run[-1].get("T") or idx["size"])
+        if est > 60 and progress > 0.05:
+            ratio = actual / est
+            metrics["pace"] = round(ratio, 3)
+            if ratio > 1.2:
+                out.append(finding("info", "pace", f"Running {ratio - 1:.0%} slower than estimated",
+                                   "The Aries is taking longer than the slicer predicted. Aries Slice uses your finished prints to correct its estimates.",
+                                   ratio=round(ratio, 3)))
+            elif ratio < 0.8:
+                out.append(finding("info", "pace", f"Running {1 - ratio:.0%} faster than estimated", "Estimates will adjust after a few prints.", ratio=round(ratio, 3)))
+
+    for ev in events:
+        if ev.get("kind") == "self_pause":
+            out.append(finding("warn", "self_pause", "The printer paused by itself",
+                               "Nobody pressed pause from Aries Slice. The Aries pauses itself when its filament sensor runs out; check the spool and the filament path.",
+                               at=ev.get("t")))
+        elif ev.get("kind") == "stall":
+            out.append(finding("warn", "stall", "Progress stopped for a while", ev.get("msg", ""), at=ev.get("t")))
+    order = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
+    out.sort(key=lambda f: order.get(f["level"], 9))
+    return {"findings": out, "metrics": metrics}
+
+
+# ---------------------------------------------------------------------------
+# Monitor: samples the printer in the background and keeps print history
+# ---------------------------------------------------------------------------
+ACTIVE = ("BUILDING_FROM_SD", "PAUSED")
+
+
+class Monitor:
+    def __init__(self, ip, start=True):
+        self.ip = ip
+        self.samples = collections.deque(maxlen=21600)
+        self.events = collections.deque(maxlen=300)
+        self.lock = threading.Lock()
+        self.interest = time.time()
+        self.status = None
+        self.error = ""
+        self.info = None
+        self.session = None
+        self.ambient = None
+        self.commanded_pause = 0.0
+        self.homed = False
+        self.last_poll = 0.0
+        self.thread = threading.Thread(target=self.loop, daemon=True)
+        if start:
+            self.thread.start()
+
+    # --- sampling ---
+    def wanted(self):
+        return time.time() - self.interest < 120 or self.session is not None
+
+    def interval(self):
+        s = self.status or {}
+        if self.session or (s.get("nt") or 0) > 0 or (s.get("bt") or 0) > 0:
+            return 2.0
+        return 5.0
+
+    def loop(self):
+        while True:
+            time.sleep(0.25)
+            if not self.wanted() or time.time() - self.last_poll < self.interval():
+                continue
+            self.last_poll = time.time()
+            if not PRINTER_LOCK.acquire(blocking=False):
+                continue  # a job or test holds the printer and records its own samples
+            try:
+                with Printer(self.ip, timeout=4) as p:
+                    if self.info is None:
+                        self.info = parse_status(p.cmd("~M115"), "", "", "")
+                    temps, state, prog = p.cmd("~M105"), p.cmd("~M119"), p.cmd("~M27")
+                self.error = ""
+                self.record(sample_from(temps, state, prog))
+            except (PrinterError, OSError) as e:
+                if not self.error:
+                    self.event("unreachable", "warn", str(e))
+                self.error = str(e)
+            finally:
+                PRINTER_LOCK.release()
+
+    def record(self, s):
+        """Store one sample, annotate it from the print's index, and notice changes of state."""
+        s.setdefault("t", round(time.time(), 1))
+        with self.lock:
+            prev = self.status
+            st = s.get("s")
+            if st in ACTIVE and (self.session is None or (s.get("f") and s.get("f") != self.session["file"])):
+                if self.session:
+                    self.finish(prev or s, "cancelled")
+                self.start_session(s)
+            if self.session:
+                s.update(where_in(self.session.get("index"), s.get("d")))
+            self.samples.append(s)
+            self.status = s
+            if prev and prev.get("s") != st:
+                if st == "PAUSED" and time.time() - self.commanded_pause > 20:
+                    self.event("self_pause", "warn", "The printer paused by itself. Is the filament out?")
+                if st == "BUILDING_COMPLETED":
+                    self.event("done", "ok", f"Finished {s.get('f') or 'the print'}.")
+            if self.session:
+                self.session["log"].append(s)
+                self.write_log(s)
+                if st == "BUILDING_FROM_SD":
+                    d = s.get("d")
+                    if d != self.session["last_d"]:
+                        self.session["last_d"], self.session["last_move"], self.session["stalled"] = d, s["t"], False
+                    elif s["t"] - self.session["last_move"] > 120 and not self.session["stalled"]:
+                        self.session["stalled"] = True
+                        self.event("stall", "warn", f"No progress for {int(s['t'] - self.session['last_move'])} s while printing. The printer may be stuck or waiting.")
+                if st not in ACTIVE:
+                    done = st == "BUILDING_COMPLETED" or (s.get("T") and (self.session["last_d"] or 0) >= 0.995 * s["T"])
+                    self.finish(s, "completed" if done else "cancelled")
+            elif st == "READY" and not s.get("nt") and not s.get("bt") and s.get("n") is not None and s.get("b") is not None:
+                if s["n"] < 40 and s["b"] < 40 and abs(s["n"] - s["b"]) < 4:
+                    self.ambient = round(min(s["n"], s["b"]), 1)
+            for key, label in (("n", "nozzle"), ("b", "bed")):
+                v = s.get(key)
+                if v is not None and (v > (275 if key == "n" else 115) or v < -5):
+                    self.event("abnormal_temp", "bad", f"The {label} reads {v:.0f} °C, which is outside the safe range.")
+
+    def start_session(self, s):
+        name = s.get("f") or ""
+        idx = find_index(name, s.get("T"))
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        self.session = {"id": stamp, "file": name, "start": s["t"], "index": idx, "log": [], "last_d": s.get("d"),
+                        "last_move": s["t"], "stalled": False, "log_path": os.path.join("logs", f"{stamp}_{safe_name(name)[:-6]}.jsonl"),
+                        "ev0": len(self.events)}
+        self.event("start", "info", f"Printing {name or 'a file'}.")
+
+    def write_log(self, s):
+        try:
+            with open(data_path(self.session["log_path"]), "a", encoding="utf-8") as f:
+                f.write(json.dumps(s) + "\n")
+        except OSError:
+            pass
+
+    def finish(self, s, outcome):
+        sess, self.session = self.session, None
+        if not sess:
+            return
+        evs = list(self.events)[sess["ev0"]:]
+        result = analyze(sess["log"], sess["index"], evs)
+        idx = sess["index"] or {}
+        frac = 1.0 if outcome == "completed" else min(1.0, (sess["last_d"] or 0) / max(1, (s.get("T") or idx.get("size") or 1)))
+        entry = {
+            "id": sess["id"], "file": sess["file"], "start": sess["start"], "end": s["t"], "seconds": round(s["t"] - sess["start"]),
+            "outcome": outcome, "progress": round(frac, 3), "est_seconds": idx.get("est_seconds"),
+            "grams": idx.get("grams"), "grams_used": round((idx.get("grams") or 0) * frac, 1) if idx.get("grams") else None,
+            "pace": result["metrics"].get("pace"), "findings": result["findings"], "metrics": result["metrics"],
+            "events": [e for e in evs if e["kind"] in ("self_pause", "stall", "abnormal_temp")], "log": sess["log_path"],
+        }
+        with STORE_LOCK:
+            hist = load_json("history.json", [])
+            hist.append(entry)
+            save_json("history.json", hist[-500:])
+        if outcome == "cancelled":
+            self.event("cancelled", "info", f"{sess['file'] or 'The print'} stopped at {frac:.0%}.")
+
+    def event(self, kind, level, msg):
+        self.events.append({"t": round(time.time(), 1), "kind": kind, "level": level, "msg": msg, "n": len(self.events)})
+
+    # --- views ---
+    def snapshot(self, since=0.0):
+        with self.lock:
+            sess = self.session
+            log = sess["log"] if sess else []
+            body = {
+                "status": self.status, "error": self.error, "info": self.info, "ambient": self.ambient,
+                "samples": [s for s in self.samples if s["t"] > since],
+                "events": list(self.events)[-50:],
+                "session": None,
+            }
+            if sess:
+                idx = sess["index"]
+                body["session"] = {
+                    "id": sess["id"], "file": sess["file"], "start": sess["start"], "indexed": bool(idx),
+                    "est_seconds": idx and idx["est_seconds"], "grams": idx and idx["grams"],
+                    "layers": idx and [[L[1], L[2], L[3]] for L in idx["layers"]],
+                    "analysis": analyze(log, idx, list(self.events)[sess["ev0"]:]),
+                }
+            return body
+
+
+MONITORS = {}
+MONITORS_LOCK = threading.Lock()
+
+
+def monitor_for(ip):
+    with MONITORS_LOCK:
+        m = MONITORS.get(ip)
+        if not m:
+            m = MONITORS[ip] = Monitor(ip)
+        m.interest = time.time()
+        return m
+
+
+def sample_from(temps, state, prog):
+    s = parse_temps(temps)
+    m = re.search(r"MachineStatus:\s*([A-Z_]+)", state)
+    s["s"] = m.group(1) if m else None
+    m = re.search(r"CurrentFile:[ \t]*([^\r\n]*)", state)
+    s["f"] = m.group(1).strip() if m else ""
+    m = re.search(r"byte\s+(\d+)\s*/\s*(\d+)", prog)
+    if m:
+        s["d"], s["T"] = int(m.group(1)), int(m.group(2))
+    m = re.search(r"Layer:\s*(\d+)\s*/\s*(\d+)", prog)
+    if m:
+        s["L"], s["LT"] = int(m.group(1)), int(m.group(2))
+    return s
+
+
+def status_from_sample(s, info, ip):
+    """The /api/status shape the page already understands."""
+    st = {"nozzle": s.get("n"), "nozzleTarget": s.get("nt"), "bed": s.get("b"), "bedTarget": s.get("bt"),
+          "state": s.get("s"), "file": s.get("f"), "t": s.get("t"), "ip": ip}
+    if info:
+        st.update(machine=info.get("machine"), name=info.get("name"), firmware=info.get("firmware"))
+    if s.get("T"):
+        st.update(done=s.get("d"), total=s["T"], percent=round(100.0 * (s.get("d") or 0) / s["T"], 1))
+    if s.get("LT"):
+        st.update(layer=s.get("L"), layers=s["LT"])
+    return st
+
+
+# ---------------------------------------------------------------------------
+# Upkeep: spool, maintenance reminders, learned speed
+# ---------------------------------------------------------------------------
+MAINTENANCE = [
+    {"id": "plate", "label": "Clean the build plate", "hours": 10, "how": "Warm water and dish soap, or isopropyl alcohol. Fingerprints are the top cause of parts not sticking."},
+    {"id": "level", "label": "Re-check bed level", "hours": 25, "how": "Print the Level check or use the Leveling helper."},
+    {"id": "rods", "label": "Wipe and lubricate rods and the Z screw", "hours": 50, "how": "Wipe old grease off, then a thin coat of PTFE or white lithium grease."},
+    {"id": "nozzle", "label": "Inspect the nozzle", "hours": 100, "how": "Look for a worn or widened tip and burnt plastic on the block. Brass nozzles wear; replace if the hole looks oval."},
+    {"id": "belts", "label": "Check belt tension", "hours": 100, "how": "Belts should twang, not flop. Loose belts cause wavy walls and layer shifts."},
+]
+
+
+def upkeep_view():
+    with STORE_LOCK:
+        up = load_json("upkeep.json", {})
+        hist = load_json("history.json", [])
+    hours = sum((h.get("seconds") or 0) for h in hist) / 3600.0
+    items = []
+    for m in MAINTENANCE:
+        done_at = (up.get("done") or {}).get(m["id"], 0.0)
+        since = hours - done_at
+        items.append(dict(m, since=round(since, 1), due=since >= m["hours"], left=round(m["hours"] - since, 1)))
+    spool = up.get("spool")
+    if spool:
+        used = sum((h.get("grams_used") or 0) for h in hist if h.get("end", 0) > spool.get("set_at", 0))
+        spool = dict(spool, used=round(used, 1), left=round(spool.get("grams", 0) - used, 1))
+    paces = [h["pace"] for h in hist if h.get("outcome") == "completed" and h.get("pace")][-8:]
+    pace = round(statistics.median(paces), 3) if len(paces) >= 2 else None
+    return {"hours": round(hours, 2), "prints": len(hist), "completed": sum(1 for h in hist if h.get("outcome") == "completed"),
+            "items": items, "spool": spool, "pace": pace, "pace_from": len(paces)}
+
+
+def upkeep_update(body):
+    with STORE_LOCK:
+        up = load_json("upkeep.json", {})
+        hist = load_json("history.json", [])
+        hours = sum((h.get("seconds") or 0) for h in hist) / 3600.0
+        if "done" in body and body["done"] in [m["id"] for m in MAINTENANCE]:
+            up.setdefault("done", {})[body["done"]] = hours
+        if "spool" in body:
+            sp = body["spool"] or None
+            if sp:
+                grams = float(sp.get("grams") or 0)
+                if not 0 < grams <= 5000:
+                    raise PrinterError("Spool weight should be between 1 and 5000 g.")
+                sp = {"grams": grams, "material": str(sp.get("material") or "PLA")[:20], "set_at": time.time()}
+            up["spool"] = sp
+        save_json("upkeep.json", up)
+    return upkeep_view()
+
+
+# ---------------------------------------------------------------------------
+# Health tests: heater and bed warm-up, part-fan effect on the nozzle
+# ---------------------------------------------------------------------------
+class Aborted(Exception):
+    pass
+
+
+def step_metrics(series, target):
+    """series: [(seconds_from_start, temp)]. Warm-up time, peak rate, overshoot, settling and ripple."""
+    if not series:
+        return {}
+    t_reach = next((t for t, v in series if v >= target - 2), None)
+    rate = 0.0
+    j = 0
+    for i, (t, v) in enumerate(series):
+        while series[j][0] < t - 6:
+            j += 1
+        if t - series[j][0] >= 3:
+            rate = max(rate, (v - series[j][1]) / (t - series[j][0]))
+    out = {"start": round(series[0][1], 1), "target": target, "rate": round(rate, 2), "reached": t_reach is not None}
+    if t_reach is not None:
+        after = [(t, v) for t, v in series if t >= t_reach]
+        out["time_to_target"] = round(t_reach, 1)
+        out["overshoot"] = round(max(0.0, max(v for _, v in after) - target), 1)
+        settle = None
+        for i, (t, v) in enumerate(after):
+            if all(abs(w - target) <= 1.5 for _, w in after[i:]):
+                settle = t
+                break
+        out["settle"] = round(settle, 1) if settle is not None else None
+        tail = [v for t, v in after if t >= after[-1][0] - 20]
+        out["ripple"] = round(statistics.pstdev(tail), 2) if len(tail) > 2 else None
+    return out
+
+
+def judge_heater(kind, m, base):
+    """Plain-language verdicts for a warm-up test, compared with the first run (the baseline)."""
+    out = []
+    label = "nozzle" if kind == "heater" else "bed"
+    limit = 240 if kind == "heater" else 720
+    if not m.get("reached"):
+        out.append(finding("bad", kind, f"The {label} never reached {m['target']:.0f} °C",
+                           f"It got to {m.get('peak', 0):.0f} °C. Check the heater and its wiring; on the bed, a cold room can also do this."))
+        return out
+    t = m["time_to_target"]
+    if base and base.get("time_to_target"):
+        r = t / base["time_to_target"]
+        if r > 1.25:
+            how = f"{r:.1f}× as long as" if r >= 2 else f"{r - 1:.0%} longer than"
+            out.append(finding("warn", kind, f"The {label} takes {how} your first test to heat",
+                               f"{t:.0f} s now against {base['time_to_target']:.0f} s before. "
+                               + ("A missing silicone sock, a draft, or an ageing heater cartridge are the usual causes." if kind == "heater"
+                                  else "A colder room or a failing bed heater connection are the usual causes.")))
+    if t > limit:
+        out.append(finding("warn", kind, f"Slow {label} warm-up", f"{t:.0f} s to reach {m['target']:.0f} °C."))
+    if (m.get("overshoot") or 0) > (8 if kind == "heater" else 4):
+        out.append(finding("warn", kind, f"The {label} overshoots", f"It went {m['overshoot']:.0f} °C past the target before settling."))
+    if (m.get("ripple") or 0) > (1.5 if kind == "heater" else 1.0):
+        out.append(finding("warn", kind, f"The {label} temperature wobbles", f"±{m['ripple']:.1f} °C once at temperature."))
+    if not out:
+        out.append(finding("ok", kind, f"The {label} heater looks healthy",
+                           f"{m['start']:.0f} → {m['target']:.0f} °C in {t:.0f} s, peak {m['rate']:.1f} °C/s, overshoot {m.get('overshoot', 0):.0f} °C."))
+    return out
+
+
+def judge_fan(m):
+    dip = m["dip"]
+    if dip < 1.5:
+        return [finding("info", "fan", "The fan barely changes the nozzle temperature",
+                        f"It dipped {dip:.1f} °C. That's what a well-insulated nozzle looks like, but also what a fan that doesn't spin looks like. "
+                        "Glance at the fan during a print to be sure it turns.")]
+    if dip <= 6:
+        return [finding("ok", "fan", "The part fan is aimed well", f"The nozzle dipped {dip:.1f} °C with the fan at full and recovered in {m.get('recover') or 0:.0f} s.")]
+    lvl = "bad" if dip > 12 else "warn"
+    return [finding(lvl, "fan", "The part fan is cooling the nozzle",
+                    f"The nozzle dropped {dip:.1f} °C with the fan at full. Air is reaching the heater block: fit or replace the silicone sock and check the duct.")]
+
+
+def run_test(job, ip, kind, target):
+    mon = monitor_for(ip)
+    series = []
+    t0 = time.time()
+
+    def sample(p):
+        if job.get("abort"):
+            raise Aborted()
+        temps, state = p.cmd("~M105"), p.cmd("~M119")
+        s = sample_from(temps, state, "")
+        mon.record(s)
+        t = round((time.time() - t0) * TIME_SCALE, 1)
+        v = s.get("n") if kind != "bed" else s.get("b")
+        if v is not None:
+            series.append((t, v))
+            job["series"].append([t, v])
+        job["elapsed"] = t
+        return v
+
+    def wait(p, seconds, until=None):
+        end = time.time() + seconds / TIME_SCALE
+        while time.time() < end:
+            v = sample(p)
+            if until and v is not None and until(v):
+                return True
+            time.sleep(1.0 / TIME_SCALE)
+        return False
+
+    off = ["~M104 S0", "~M107"] if kind != "bed" else ["~M140 S0"]
+    try:
+        with PRINTER_LOCK:
+            job["state"] = "connecting"
+            with Printer(ip, timeout=6) as p:
+                if p.state() in ACTIVE:
+                    raise PrinterError("The Aries is printing. Run tests when it is idle.")
+                job["state"] = "running"
+                try:
+                    if kind in ("heater", "bed"):
+                        p.cmd(f"~M104 S{target:.0f}" if kind == "heater" else f"~M140 S{target:.0f}")
+                        job["phase"] = "Heating"
+                        limit = 360 if kind == "heater" else 900
+                        reached = wait(p, limit, lambda v: v >= target - 2)
+                        if reached:
+                            job["phase"] = "Holding at temperature"
+                            wait(p, 40)
+                        m = step_metrics(series, target)
+                        m["peak"] = max(v for _, v in series) if series else None
+                        with STORE_LOCK:
+                            bl = load_json("baselines.json", {})
+                            base = bl.get(kind)
+                            if m.get("reached") and not base:
+                                bl[kind] = dict(m, date=time.time())
+                                save_json("baselines.json", bl)
+                        job["metrics"], job["baseline"] = m, base
+                        job["findings"] = judge_heater(kind, m, base)
+                    elif kind == "fan":
+                        p.cmd(f"~M104 S{target:.0f}")
+                        p.cmd("~M107")
+                        job["phase"] = "Heating the nozzle"
+                        if not wait(p, 360, lambda v: v >= target - 2):
+                            raise PrinterError("The nozzle didn't reach temperature, so the fan test can't run. Try the Heater test.")
+                        job["phase"] = "Letting it settle"
+                        wait(p, 40)
+                        mark = len(series)
+                        job["phase"] = "Measuring with the fan off"
+                        wait(p, 20)
+                        base_vals = [v for _, v in series[mark:]]
+                        base_mean = statistics.mean(base_vals)
+                        p.cmd("~M106 S255")
+                        job["fan_on"] = series[-1][0] if series else 0
+                        job["phase"] = "Fan at full"
+                        mark = len(series)
+                        wait(p, 45)
+                        on_vals = [v for _, v in series[mark:]]
+                        p.cmd("~M107")
+                        job["fan_off"] = series[-1][0] if series else 0
+                        job["phase"] = "Fan off, recovering"
+                        mark = len(series)
+                        wait(p, 45, lambda v: v >= base_mean - 0.5)
+                        rec = series[mark:]
+                        recover = next((t - job["fan_off"] for t, v in rec if v >= base_mean - 0.5), None)
+                        m = {"target": target, "base": round(base_mean, 1), "min": round(min(on_vals), 1),
+                             "dip": round(base_mean - min(on_vals), 1), "steady_offset": round(base_mean - statistics.mean(on_vals[-10:]), 1),
+                             "recover": round(recover, 1) if recover is not None else None}
+                        with STORE_LOCK:
+                            bl = load_json("baselines.json", {})
+                            base = bl.get("fan")
+                            if not base:
+                                bl["fan"] = dict(m, date=time.time())
+                                save_json("baselines.json", bl)
+                        job["metrics"], job["baseline"] = m, base
+                        job["findings"] = judge_fan(m)
+                finally:
+                    for c in off:
+                        try:
+                            p.cmd(c)
+                        except OSError:
+                            pass
+        job["state"] = "done"
+        job["phase"] = "Done. Heaters are off."
+    except Aborted:
+        job["state"] = "stopped"
+        job["phase"] = "Stopped. Heaters are off."
+    except (PrinterError, OSError) as e:
+        job["state"] = "error"
+        job["message"] = str(e)
+
+
+# ---------------------------------------------------------------------------
+# Leveling helper: home, move the nozzle over each leveling point, raise, motors off
+# ---------------------------------------------------------------------------
+LEVEL_POINTS = [(x, y) for y in (70, 0, -70) for x in (-70, 0, 70)]  # same grid as the Level check print
+
+
+def level_move(ip, action, point=None, z=0.0):
+    mon = monitor_for(ip)
+    with PRINTER_LOCK:
+        with Printer(ip, timeout=8) as p:
+            if p.state() in ACTIVE:
+                raise PrinterError("The Aries is printing. Leveling moves are only allowed when it is idle.")
+            if action == "home":
+                p.cmd("~G28", timeout=90)
+                mon.homed = True
+                return {"ok": True, "msg": "Homed."}
+            if action == "point":
+                if not mon.homed:
+                    raise PrinterError("Home the printer first.")
+                if point is None or not 0 <= point < len(LEVEL_POINTS):
+                    raise PrinterError("Unknown leveling point.")
+                x, y = LEVEL_POINTS[point]
+                z = min(1.0, max(0.0, z))
+                for c in ("~G90", "~G1 Z5 F600", f"~G1 X{x} Y{y} F3000", f"~G1 Z{z:.2f} F200"):
+                    p.cmd(c, timeout=30)
+                return {"ok": True, "msg": f"Nozzle over point {point + 1} ({x}, {y})."}
+            if action == "raise":
+                p.cmd("~G90")
+                p.cmd("~G1 Z10 F600", timeout=30)
+                return {"ok": True, "msg": "Raised 10 mm."}
+            if action == "off":
+                p.cmd("~G90")
+                p.cmd("~G1 Z10 F600", timeout=30)
+                p.cmd("~M18")
+                mon.homed = False
+                return {"ok": True, "msg": "Motors off. You can move the head by hand."}
+    raise PrinterError("Unknown action.")
+
+
+def probe_raw(ip):
+    """Read-only: every information command the Aries answers, verbatim."""
+    out = {}
+    with PRINTER_LOCK:
+        with Printer(ip, timeout=5) as p:
+            for c in ("~M115", "~M105", "~M119", "~M27", "~M114"):
+                out[c] = p.cmd(c).strip()
+    return out
+
+
+
+
 def run_job(job_id, ip, name, data, start):
     job = JOBS[job_id]
 
     def progress(sent, total):
         job.update(sent=sent, total=total)
 
+    remember_index(name, data)
     try:
         with PRINTER_LOCK:
             job["state"] = "connecting"
@@ -308,6 +1170,8 @@ def run_job(job_id, ip, name, data, start):
                     p.start(name)
                 job["log"] = [[c, r.strip()[:300]] for c, r in p.log]
         job["state"] = "printing" if start else "uploaded"
+        if start:
+            monitor_for(ip).last_poll = 0  # sample right away so the session starts with the print
     except (PrinterError, OSError) as e:
         job["state"] = "error"
         job["message"] = str(e)
@@ -318,7 +1182,7 @@ class Handler(BaseHTTPRequestHandler):
     allowed_hosts = set()
 
     def log_message(self, fmt, *args):
-        if self.path.startswith("/api/") and not self.path.startswith(("/api/status", "/api/job")):
+        if self.path.startswith("/api/") and not self.path.startswith(("/api/status", "/api/job", "/api/telemetry")):
             sys.stderr.write("  " + (fmt % args) + "\n")
 
     def _host_ok(self):
@@ -361,18 +1225,58 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, scan())
                 if url.path == "/api/status":
                     ip = check_ip(q.get("ip", ""))
+                    mon = monitor_for(ip)
+                    if mon.status and time.time() - mon.status["t"] < 15:
+                        return self._json(200, status_from_sample(mon.status, mon.info, ip))
                     if not PRINTER_LOCK.acquire(timeout=0.2):
                         return self._json(200, {"busy": True})
                     try:
                         with Printer(ip, timeout=4) as p:
-                            return self._json(200, p.status())
+                            st = p.status()
+                        if mon.info is None:
+                            mon.info = {k: st.get(k) for k in ("machine", "name", "firmware")}
+                        return self._json(200, st)
                     finally:
                         PRINTER_LOCK.release()
+                if url.path == "/api/telemetry":
+                    mon = monitor_for(check_ip(q.get("ip", "")))
+                    try:
+                        since = float(q.get("since") or 0)
+                    except ValueError:
+                        since = 0.0
+                    return self._json(200, mon.snapshot(since))
+                if url.path == "/api/probe":
+                    return self._json(200, probe_raw(check_ip(q.get("ip", ""))))
+                if url.path == "/api/history":
+                    with STORE_LOCK:
+                        hist = load_json("history.json", [])
+                    return self._json(200, {"history": list(reversed(hist[-100:]))})
+                if url.path == "/api/log":
+                    with STORE_LOCK:
+                        hist = load_json("history.json", [])
+                    h = next((x for x in hist if x.get("id") == q.get("id")), None)
+                    if not h:
+                        return self._json(404, {"error": "No such print."})
+                    samples = []
+                    try:
+                        with open(data_path(h["log"]), encoding="utf-8") as f:
+                            samples = [json.loads(line) for line in f if line.strip()]
+                    except (OSError, ValueError):
+                        pass
+                    idx = find_index(h.get("file"))
+                    return self._json(200, {"print": h, "samples": samples, "layers": idx and [[L[1], L[2], L[3]] for L in idx["layers"]]})
+                if url.path == "/api/upkeep":
+                    return self._json(200, upkeep_view())
+                if url.path == "/api/baselines":
+                    with STORE_LOCK:
+                        return self._json(200, load_json("baselines.json", {}))
                 if url.path == "/api/job":
                     job = JOBS.get(q.get("id", ""))
                     return self._json(200 if job else 404, job or {"error": "No such job."})
             except PrinterError as e:
                 return self._json(502, {"error": str(e)})
+            except OSError as e:
+                return self._json(502, {"error": f"Lost the connection to the printer ({e})."})
             return self._json(404, {"error": "Not found."})
         if not self._host_ok():
             self.send_error(403)
@@ -403,7 +1307,50 @@ class Handler(BaseHTTPRequestHandler):
             return
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
+            if url.path == "/api/upkeep":
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n < 65536:
+                    return self._json(400, {"error": "Bad request."})
+                try:
+                    body = json.loads(self.rfile.read(n))
+                except ValueError:
+                    return self._json(400, {"error": "Bad JSON."})
+                return self._json(200, upkeep_update(body if isinstance(body, dict) else {}))
+            if url.path == "/api/baselines/reset":
+                with STORE_LOCK:
+                    bl = load_json("baselines.json", {})
+                    bl.pop(q.get("kind", ""), None)
+                    save_json("baselines.json", bl)
+                return self._json(200, {"ok": True})
+            if url.path == "/api/test/stop":
+                job = JOBS.get(q.get("id", ""))
+                if job:
+                    job["abort"] = True
+                return self._json(200, {"ok": bool(job)})
             ip = check_ip(q.get("ip", ""))
+            if url.path == "/api/test":
+                kind = q.get("kind", "")
+                if kind not in ("heater", "bed", "fan"):
+                    return self._json(400, {"error": "Unknown test."})
+                try:
+                    target = float(q.get("target") or (60 if kind == "bed" else 200))
+                except ValueError:
+                    return self._json(400, {"error": "Bad temperature."})
+                lo, hi = (40, 100) if kind == "bed" else (150, 240)
+                if not lo <= target <= hi:
+                    return self._json(400, {"error": f"Pick a temperature between {lo} and {hi} °C."})
+                job_id = uuid.uuid4().hex[:12]
+                with JOBS_LOCK:
+                    JOBS[job_id] = {"id": job_id, "kind": kind, "state": "queued", "phase": "Waiting for the printer", "target": target, "series": [], "elapsed": 0}
+                threading.Thread(target=run_test, args=(JOBS[job_id], ip, kind, target), daemon=True).start()
+                return self._json(200, JOBS[job_id])
+            if url.path == "/api/level":
+                try:
+                    point = int(q["point"]) if "point" in q else None
+                    z = float(q.get("z") or 0)
+                except ValueError:
+                    return self._json(400, {"error": "Bad point."})
+                return self._json(200, level_move(ip, q.get("action", ""), point, z))
             if url.path == "/api/send":
                 n = int(self.headers.get("Content-Length") or 0)
                 if n <= 0 or n > MAX_UPLOAD:
@@ -424,12 +1371,17 @@ class Handler(BaseHTTPRequestHandler):
                 cmd = {"pause": "~M25", "resume": "~M24", "cancel": "~M26"}.get(q.get("action", ""))
                 if not cmd:
                     return self._json(400, {"error": "Unknown action."})
+                if q.get("action") == "pause":
+                    monitor_for(ip).commanded_pause = time.time()
                 with PRINTER_LOCK:
                     with Printer(ip, timeout=6) as p:
                         reply = p.cmd(cmd)
+                monitor_for(ip).last_poll = 0
                 return self._json(200, {"ok": True, "reply": reply.strip()})
         except PrinterError as e:
             return self._json(502, {"error": str(e)})
+        except OSError as e:
+            return self._json(502, {"error": f"Lost the connection to the printer ({e})."})
         return self._json(404, {"error": "Not found."})
 
 
@@ -455,6 +1407,7 @@ def main():
         print(f"Could not use port {a.port} ({e}). Is Aries Link already running? Try --port 8643.")
         sys.exit(1)
     httpd.default_printer = a.printer
+    print(f"  Print history and test results are kept in {DATA_DIR}")
     url = f"http://localhost:{a.port}/"
     print(f"Aries Link {VERSION} is running.")
     print(f"  Open {url} in your browser.")

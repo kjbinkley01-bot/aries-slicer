@@ -16,6 +16,8 @@
   // Path types, shared with the preview
   const T = { OUTER: 0, INNER: 1, SKIN: 2, INFILL: 3, SUPPORT: 4, ROOF: 5, ADHESION: 6, TRAVEL: 7 };
   const TYPE_NAMES = ['Outer wall', 'Inner wall', 'Top/bottom', 'Infill', 'Support', 'Support roof', 'Skirt/brim/raft', 'Travel'];
+  // Cura-style ;TYPE: tags, so Aries Link (and other tools) can tell which feature is printing at any byte.
+  const GCODE_TYPES = ['WALL-OUTER', 'WALL-INNER', 'SKIN', 'FILL', 'SUPPORT', 'SUPPORT-INTERFACE', 'SKIRT', 'TRAVEL'];
 
   // Voxelab Aries defaults. Machine values follow a working Cura setup for the Aries
   // (200 mm cube, origin at bed centre, Marlin flavour, 0.4 mm nozzle, 1.75 mm filament,
@@ -682,6 +684,7 @@
       body.push(`G0 Z${f3(L.z + (s.zHop > 0 && retracted ? s.zHop : 0))} F${Math.min(600, travelF)}`);
       totalTime += Math.abs(L.z - z) / 10; z = L.z; maxZ = Math.max(maxZ, z);
       let hopped = s.zHop > 0 && retracted;
+      let curType = -1;
 
       for (const p of L.paths) {
         const pts = p.pts, n = pts.length / 2;
@@ -697,6 +700,7 @@
         if (hopped) { body.push(`G0 Z${f3(z)} F600`); hopped = false; }
         if (retracted) { E += s.retract; body.push(`G1 E${f5(E)} F${s.retractSpeed * 60}`); retracted = false; totalTime += retractT / 2; }
         x = sx; y = sy;
+        if (p.t !== curType) { body.push(`;TYPE:${GCODE_TYPES[p.t]}`); curType = p.t; }
         let sp = speedFor(p.t, first ? 0 : 1);
         if (slow > 1) sp = Math.max(s.minSpeed, sp / slow);
         const eMM = (p.w * L.h * flow) / fArea;
@@ -713,6 +717,7 @@
           if (nx < minX) minX = nx; if (nx > maxX) maxX = nx; if (ny < minY) minY = ny; if (ny > maxY) maxY = ny;
         }
       }
+      body.push(`;TIME_ELAPSED:${Math.round(totalTime * 1.12 + 120)}`);
     });
     if (fanOn) body.push('M107');
 
@@ -724,6 +729,7 @@
       ';FLAVOR:Marlin',
       `;TIME:${Math.round(time)}`,
       `;Filament used: ${(filamentMM / 1000).toFixed(3)}m`,
+      `;Filament weight: ${grams.toFixed(1)}g`,
       `;Layer height: ${s.layerHeight}`,
       `;MINX:${f3(minX + ox)}`, `;MINY:${f3(minY + oy)}`, `;MINZ:${f3(s.firstLayerHeight)}`,
       `;MAXX:${f3(maxX + ox)}`, `;MAXY:${f3(maxY + oy)}`, `;MAXZ:${f3(maxZ)}`,
@@ -789,5 +795,18 @@
     return out;
   }
 
-  return { DEFAULTS, T, TYPE_NAMES, parseSTL, bounds, slice, toGcode, preview, bedTestMesh, box, _gyroid: gyroid, _SC: SC };
+  // Level check: nine thin pads on a 3 x 3 grid (bed-centre coordinates -70, 0, +70), one per leveling point.
+  // Ordered as seen from the front of the printer: back row first, left to right.
+  const LEVEL_POINTS = [70, 0, -70].flatMap((y) => [-70, 0, 70].map((x) => [x, y]));
+  function levelTestMesh(s) {
+    const S2 = Object.assign({}, DEFAULTS, s || {});
+    const size = 25, t = S2.firstLayerHeight, tris = [];
+    for (const [x, y] of LEVEL_POINTS) {
+      const cx = x + S2.bedX / 2, cy = y + S2.bedY / 2;
+      tris.push(...box(cx - size / 2, cy - size / 2, 0, cx + size / 2, cy + size / 2, t));
+    }
+    return new Float32Array(tris);
+  }
+
+  return { DEFAULTS, T, TYPE_NAMES, GCODE_TYPES, LEVEL_POINTS, levelTestMesh, parseSTL, bounds, slice, toGcode, preview, bedTestMesh, box, _gyroid: gyroid, _SC: SC };
 });
