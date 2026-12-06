@@ -508,6 +508,7 @@ def where_in(idx, byte):
             frac = (byte - b0) / max(1, b1 - b0)
             out["est"] = round(t0 + (layers[j][3] - t0) * min(1, max(0, frac)), 1)
             out["z"] = layers[j][2]
+            out["ln"] = len(layers)
     return out
 
 
@@ -797,13 +798,24 @@ class Monitor:
         self.events.append({"t": round(time.time(), 1), "kind": kind, "level": level, "msg": msg, "n": len(self.events)})
 
     # --- views ---
+    def analysis(self, sess):
+        """Re-run the rules at most every 10 s; long prints have thousands of samples."""
+        cached = sess.get("analysis")
+        n_ev = len(self.events)
+        if cached and (cached[0] == len(sess["log"]) and cached[1] == n_ev or time.time() - cached[2] < 10):
+            return cached[3]
+        res = analyze(sess["log"], sess["index"], list(self.events)[sess["ev0"]:])
+        sess["analysis"] = (len(sess["log"]), n_ev, time.time(), res)
+        return res
+
     def snapshot(self, since=0.0):
         with self.lock:
             sess = self.session
             log = sess["log"] if sess else []
+            base = log if sess else list(self.samples)[-300:]  # the whole print, or the last few minutes when idle
             body = {
                 "status": self.status, "error": self.error, "info": self.info, "ambient": self.ambient,
-                "samples": [s for s in self.samples if s["t"] > since],
+                "samples": [s for s in base if s["t"] > since],
                 "events": list(self.events)[-50:],
                 "session": None,
             }
@@ -813,7 +825,7 @@ class Monitor:
                     "id": sess["id"], "file": sess["file"], "start": sess["start"], "indexed": bool(idx),
                     "est_seconds": idx and idx["est_seconds"], "grams": idx and idx["grams"],
                     "layers": idx and [[L[1], L[2], L[3]] for L in idx["layers"]],
-                    "analysis": analyze(log, idx, list(self.events)[sess["ev0"]:]),
+                    "analysis": self.analysis(sess),
                 }
             return body
 
@@ -854,7 +866,9 @@ def status_from_sample(s, info, ip):
         st.update(machine=info.get("machine"), name=info.get("name"), firmware=info.get("firmware"))
     if s.get("T"):
         st.update(done=s.get("d"), total=s["T"], percent=round(100.0 * (s.get("d") or 0) / s["T"], 1))
-    if s.get("LT"):
+    if s.get("ly") is not None and s.get("ln"):
+        st.update(layer=s["ly"] + 1, layers=s["ln"])  # exact, from the file Aries Slice sent
+    elif s.get("LT"):
         st.update(layer=s.get("L"), layers=s["LT"])
     return st
 

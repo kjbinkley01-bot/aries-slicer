@@ -20,7 +20,7 @@
   --accent: #9a6a0e; --accent-fill: #e2ad41; --accent-ink: #1c1e21;
   --err: #c62f3d; --warn: #a86800; --ok: #23824f;
   --scene-bg: #e3e2dc; --plate: #cfd6d8; --grid: #b5bfc2; --grid-major: #8d999d; --volume: #8b8778; --model: #e2ad41;
-  --c0: #e8364a; --c1: #f2a40f; --c2: #3a7bd5; --c3: #2f9e64; --c4: #8a5cf6; --c5: #c45cff; --c6: #8c8a82; --c7: #9aa3a8;
+  --c0: #e8364a; --c1: #f2a40f; --c2: #3a7bd5; --c3: #2f9e64; --c4: #8a5cf6; --c5: #d4589f; --c6: #8c8a82; --c7: #9aa3a8;
   --font-display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
   --font-body: "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -32,7 +32,7 @@
     --bg: #111315; --panel: #181b1f; --panel-2: #20242a; --line: #2c3138; --fg: #e8e6df; --muted: #9b998f;
     --accent: #e8b44c; --accent-fill: #e2ad41; --accent-ink: #15130e; --err: #ff6170; --warn: #ffb83d; --ok: #4fd18b;
     --scene-bg: #0e1012; --plate: #2a3134; --grid: #3d474b; --grid-major: #57656a; --volume: #6c6a62; --model: #d9a33b;
-    --c6: #a9a79f; --c7: #5d666b;
+    --c1: #d08a06; --c6: #a9a79f; --c7: #5d666b;
   }
 }
 :root[data-theme="dark"] {
@@ -40,7 +40,7 @@
   --bg: #111315; --panel: #181b1f; --panel-2: #20242a; --line: #2c3138; --fg: #e8e6df; --muted: #9b998f;
   --accent: #e8b44c; --accent-fill: #e2ad41; --accent-ink: #15130e; --err: #ff6170; --warn: #ffb83d; --ok: #4fd18b;
   --scene-bg: #0e1012; --plate: #2a3134; --grid: #3d474b; --grid-major: #57656a; --volume: #6c6a62; --model: #d9a33b;
-  --c6: #a9a79f; --c7: #5d666b;
+  --c1: #d08a06; --c6: #a9a79f; --c7: #5d666b;
 }
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; margin: 0; }
@@ -155,6 +155,63 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14
 .btn.armed { background: var(--err); color: #fff; border-color: transparent; }
 .found { display: grid; gap: 6px; }
 .found button { text-align: left; justify-content: flex-start; }
+/* ---------- printer sheet ---------- */
+.sheet { position: fixed; top: var(--top-h, 55px); left: 0; bottom: 0; width: min(720px, calc(100% - 320px)); z-index: 6; background: var(--panel); border-right: 1px solid var(--line); box-shadow: 8px 0 30px rgba(0,0,0,0.14); display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.sheet-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.sheet-head h2 { justify-content: flex-start; font-size: 17px; }
+.tabs { grid-column: 1 / 3; flex-wrap: wrap; }
+.tabs button { flex: 1 0 auto; }
+.sheet-body { overflow-y: auto; padding: 16px; display: grid; gap: 16px; align-content: start; }
+.card { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+.card h3 { margin: 0; font: 600 15px var(--font-display); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; }
+.tile b { display: block; font: 600 20px/1.2 var(--font-mono); white-space: nowrap; }
+.tile span { font-size: 12.5px; color: var(--muted); }
+.finds { display: grid; gap: 8px; }
+.find { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--r); padding: 9px 11px; font-size: 14px; }
+.find .tag { font: 700 11.5px var(--font-body); text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.find p { margin: 0; grid-column: 2; color: var(--muted); font-size: 13.5px; }
+.find.bad { border-left-color: var(--err); } .find.bad .tag { background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }
+.find.warn { border-left-color: var(--warn); } .find.warn .tag { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.find.info { border-left-color: var(--muted); } .find.info .tag { background: var(--panel-2); color: var(--muted); }
+.find.ok { border-left-color: var(--ok); } .find.ok .tag { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .ax { font: 11px var(--font-mono); fill: var(--muted); }
+.chart .gridl { stroke: var(--line); stroke-width: 1; }
+.chart .ln { fill: none; stroke: var(--fg); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .tg { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .lab { font: 12px var(--font-body); fill: var(--muted); }
+.chart .xh { stroke: var(--muted); stroke-width: 1; }
+.chart .dot { fill: var(--fg); stroke: var(--bg); stroke-width: 2; }
+.chart .shade { fill: color-mix(in srgb, var(--c2) 14%, transparent); }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12.5px; box-shadow: 0 2px 10px rgba(0,0,0,0.14); white-space: nowrap; z-index: 2; display: grid; gap: 2px; }
+.tip .num { font-size: 12.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.evs { display: grid; gap: 4px; font-size: 13.5px; }
+.evs div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
+.evs time { font: 12.5px var(--font-mono); color: var(--muted); }
+.lv-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.lv-cell { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 8px; display: grid; gap: 6px; text-align: center; font-size: 12.5px; }
+.lv-cell .seg button { padding: 5px 2px; min-height: 30px; font-size: 12px; }
+.lv-cell b { font: 600 12px var(--font-mono); color: var(--muted); }
+.pts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pts .btn.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.hist { display: grid; gap: 6px; }
+.hist button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; font-size: 14px; }
+.hist button:hover { border-color: var(--muted); }
+.hist small { color: var(--muted); font-size: 12.5px; grid-column: 1 / 3; }
+pre.raw { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; }
+.upk { display: grid; gap: 6px; }
+.upk div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 11px; font-size: 14px; }
+.upk small { color: var(--muted); font-size: 12.5px; }
+.upk .due { color: var(--warn); font-weight: 700; }
+.chk { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.chk input { width: 18px; height: 18px; accent-color: var(--accent-fill); }
+@media (max-width: 1100px) { .sheet { width: min(720px, calc(100% - 290px)); } }
+@media (max-width: 900px) { .sheet { top: 0; width: 100%; } }
 @media (max-width: 1100px) { .main { grid-template-columns: 270px minmax(0, 1fr) 290px; } }
 @media (max-width: 900px) {
   body { overflow: auto; }
@@ -179,7 +236,8 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14
     <div class="file"><b id="fileName">No model</b><span id="fileTris" class="num"></span></div>
     <div class="top-actions">
       <button class="btn" id="openBtn" title="Open an STL file"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 5V3h4l1.5 2H14v8H2z"/></svg><span>Open STL</span></button>
-      <button class="btn" id="bedTestBtn" title="Five thin squares for checking bed level and the origin"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="1.5" width="4" height="4"/><rect x="10.5" y="1.5" width="4" height="4"/><rect x="1.5" y="10.5" width="4" height="4"/><rect x="10.5" y="10.5" width="4" height="4"/><rect x="6" y="6" width="4" height="4"/></svg><span>Bed test</span></button>
+      <button class="btn" id="bedTestBtn" title="Five thin squares for checking the first layer and the origin"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="1.5" width="4" height="4"/><rect x="10.5" y="1.5" width="4" height="4"/><rect x="1.5" y="10.5" width="4" height="4"/><rect x="10.5" y="10.5" width="4" height="4"/><rect x="6" y="6" width="4" height="4"/></svg><span>Bed test</span></button>
+      <button class="btn" id="printerBtn" title="Printer monitor, health tests, leveling and upkeep"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 9h3l2-5 3 8 2-4h3"/></svg><span>Printer</span></button>
       <input type="file" id="fileIn" accept=".stl,model/stl,application/sla" hidden>
     </div>
   </header>
@@ -297,6 +355,112 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14
   </main>
 </div>
 
+<div class="sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-head">
+    <h2 id="sheetTitle">Printer <span class="pill" id="sheetPill"></span></h2>
+    <button class="btn" id="sheetClose">Close</button>
+    <div class="seg tabs" id="tabs" role="tablist">
+      <button data-v="live" class="on">Live</button><button data-v="tests">Health tests</button><button data-v="level">Leveling</button><button data-v="upkeep">Upkeep</button><button data-v="history">History</button><button data-v="info">Info</button>
+    </div>
+  </div>
+  <div class="sheet-body" id="sheetBody">
+    <div class="card" id="needLink" hidden>
+      <h3>Needs Aries Link</h3>
+      <p class="hint">Live monitoring, health tests, leveling moves and history talk to the printer over Wi-Fi, which needs Aries Link running on your computer. Get it from the <b>Print over Wi-Fi</b> panel. The level-check print and its diagnosis on the Leveling tab work without it.</p>
+    </div>
+
+    <div data-tab="live">
+      <div class="card">
+        <h3><span id="lvTitle">Not printing</span> <button class="btn" id="notifyBtn">Notify me</button></h3>
+        <div class="tiles" id="lvTiles"></div>
+        <div class="prog" id="lvProg" hidden><i></i></div>
+        <label class="chk" id="followRow" hidden><input type="checkbox" id="followChk" checked> Follow the print in the 3D preview</label>
+      </div>
+      <div class="card"><h3>What Aries Slice noticed</h3><div class="finds" id="lvFinds"></div></div>
+      <div class="card">
+        <h3>Nozzle temperature</h3>
+        <div class="chart" id="chNozzle"></div>
+        <div class="legend" id="lgNozzle"></div>
+      </div>
+      <div class="card"><h3>Bed temperature</h3><div class="chart" id="chBed"></div></div>
+      <div class="card"><h3>Events</h3><div class="evs" id="lvEvents"></div></div>
+    </div>
+
+    <div data-tab="tests" hidden>
+      <p class="hint">Each test heats the idle printer and compares the result with your first run, so slow changes over months show up. Stay nearby. Heaters switch off at the end, or when you press Stop.</p>
+      <div class="card" data-test="heater">
+        <h3>Heater test <span class="pill" data-role="pill"></span></h3>
+        <p class="hint">Heats the nozzle and measures warm-up time, overshoot and steadiness. Catches a missing silicone sock, an ageing heater or a loose thermistor.</p>
+        <div class="row"><div class="inp" style="width:110px"><input type="number" data-role="target" value="200" min="150" max="240" aria-label="Nozzle test temperature"><span>°C</span></div><button class="btn primary" data-role="run">Run heater test</button><button class="btn" data-role="stop" hidden>Stop</button><button class="btn" data-role="reset" hidden>Forget baseline</button></div>
+        <p class="hint" data-role="phase"></p><div class="chart" data-role="chart"></div><div class="finds" data-role="finds"></div><div class="tiles" data-role="tiles"></div>
+      </div>
+      <div class="card" data-test="bed">
+        <h3>Bed test <span class="pill" data-role="pill"></span></h3>
+        <p class="hint">Heats the bed and measures how long it takes and how steadily it holds. A cold room shows up here first.</p>
+        <div class="row"><div class="inp" style="width:110px"><input type="number" data-role="target" value="60" min="40" max="100" aria-label="Bed test temperature"><span>°C</span></div><button class="btn primary" data-role="run">Run bed test</button><button class="btn" data-role="stop" hidden>Stop</button><button class="btn" data-role="reset" hidden>Forget baseline</button></div>
+        <p class="hint" data-role="phase"></p><div class="chart" data-role="chart"></div><div class="finds" data-role="finds"></div><div class="tiles" data-role="tiles"></div>
+      </div>
+      <div class="card" data-test="fan">
+        <h3>Fan test <span class="pill" data-role="pill"></span></h3>
+        <p class="hint">Holds the nozzle hot, runs the part fan at full for 45 s and measures the dip. A big dip means air is hitting the heater block.</p>
+        <div class="row"><div class="inp" style="width:110px"><input type="number" data-role="target" value="210" min="150" max="240" aria-label="Fan test nozzle temperature"><span>°C</span></div><button class="btn primary" data-role="run">Run fan test</button><button class="btn" data-role="stop" hidden>Stop</button><button class="btn" data-role="reset" hidden>Forget baseline</button></div>
+        <p class="hint" data-role="phase"></p><div class="chart" data-role="chart"></div><div class="finds" data-role="finds"></div><div class="tiles" data-role="tiles"></div>
+      </div>
+    </div>
+
+    <div data-tab="level" hidden>
+      <div class="card">
+        <h3>1. Print the level check</h3>
+        <p class="hint">Nine thin 25 mm squares, one at each leveling point. About 15 minutes, over Wi-Fi or USB.</p>
+        <div class="row"><button class="btn primary" id="lvLoadBtn">Load the level check</button></div>
+      </div>
+      <div class="card">
+        <h3>2. Rate each square <button class="btn" id="lvClearBtn">Clear</button></h3>
+        <p class="hint">Laid out as you see the bed from the front. <b>Gaps</b>: round lines with gaps between them (nozzle too far). <b>Good</b>: lines touch and the surface is flat. <b>Squished</b>: see-through, rough or ridged, or the nozzle scraped (nozzle too close).</p>
+        <div class="lv-grid" id="lvGrid"></div>
+        <div class="finds" id="lvResult"></div>
+      </div>
+      <div class="card">
+        <h3>Paper test helper <span class="pill" id="lvPill"></span></h3>
+        <p class="hint">Moves the nozzle down to each leveling point so you can slide a sheet of paper under it and adjust the bed until the paper drags slightly. Clear the bed first, and watch the first move. For the most accurate result, heat the bed to printing temperature first (Health tests, Bed test).</p>
+        <div class="row"><button class="btn" id="lvHome">Home</button><button class="btn" id="lvRaise">Raise 10 mm</button><button class="btn" id="lvOff">Motors off</button></div>
+        <div class="pts" id="lvPts"></div>
+        <p class="hint" id="lvMsg"></p>
+      </div>
+    </div>
+
+    <div data-tab="upkeep" hidden>
+      <div class="tiles" id="upTiles"></div>
+      <div class="card">
+        <h3>Spool</h3>
+        <div class="row"><div class="inp" style="width:130px"><input type="number" id="spoolIn" min="1" max="5000" step="1" placeholder="1000" aria-label="Grams on the spool"><span>g</span></div><button class="btn" id="spoolSet">Set what's on the spool</button></div>
+        <p class="hint" id="spoolInfo">Weigh the spool and subtract the empty spool's weight, or enter 1000 g for a new 1 kg spool. Prints sent from Aries Slice are subtracted automatically.</p>
+      </div>
+      <div class="card"><h3>Maintenance</h3><p class="hint">Suggested intervals, counted in print hours Aries Link has seen.</p><div class="upk" id="upItems"></div></div>
+    </div>
+
+    <div data-tab="history" hidden>
+      <div class="hist" id="histList"></div>
+      <div id="histView" hidden>
+        <div class="row"><button class="btn" id="histBack">All prints</button></div>
+        <div class="card"><h3 id="hvTitle"></h3><div class="tiles" id="hvTiles"></div></div>
+        <div class="card"><h3>What Aries Slice noticed</h3><div class="finds" id="hvFinds"></div></div>
+        <div class="card"><h3>Nozzle temperature</h3><div class="chart" id="hvNozzle"></div><div class="legend" id="hvLegend"></div></div>
+        <div class="card"><h3>Bed temperature</h3><div class="chart" id="hvBed"></div></div>
+      </div>
+    </div>
+
+    <div data-tab="info" hidden>
+      <div class="card"><h3>Printer</h3><div class="tiles" id="infoTiles"></div></div>
+      <div class="card">
+        <h3>Raw replies <button class="btn" id="probeBtn">Read from printer</button></h3>
+        <p class="hint">Every information command the Aries answers, exactly as it replied. Read-only: nothing on the printer changes.</p>
+        <pre class="raw" id="probeOut">Not read yet.</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="clipper.js"></script>
@@ -343,6 +507,7 @@ const S = Object.assign({}, A.DEFAULTS, MATERIALS.PLA, saved.s || {});
 const UI = Object.assign({ material: 'PLA', quality: 'standard' }, saved.ui || {});
 const M = { name: '', src: null, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], scale: 100, copies: 1, placed: null, size: [0, 0, 0], fits: true, sample: false, overhang: 0 };
 const out = { bytes: null, stats: null, preview: null, stale: true, ms: 0 };
+const LEARN = { pace: null, spool: null, upkeep: null }; // from Aries Link: speed learned from finished prints, filament left
 let mode = 'preview';
 const persist = () => store.set('aries-slice-v1', { s: S, ui: UI });
 
@@ -704,7 +869,7 @@ function renderResult() {
   $('#breakdown').innerHTML = TYPE_LABEL.map((n, i) => ({ n, i, t: st.typeTime[i] })).filter((r) => r.t > 0.5).sort((a, b) => b.t - a.t)
     .map((r) => `<div class="bd"><i style="background:var(--c${r.i})"></i><span>${esc(r.n)}</span><span class="v">${fmtTime(r.t * 1.12)}</span><span class="track"><i style="width:${((r.t / tot) * 100).toFixed(1)}%;background:var(--c${r.i})"></i></span></div>`).join('');
   $('#saveBtn').disabled = !M.fits;
-  checks(); renderWifi();
+  checks(); renderResultExtras();
 }
 
 /* ---------- checks ---------- */
@@ -838,6 +1003,7 @@ function renderWifi() {
   else if (job && job.state === 'error') $('#wifiHint').textContent = job.message;
   else if (job && job.state === 'printing') $('#wifiHint').textContent = `Sent ${job.name} in ${job.seconds} s and started printing.`;
   else if (job && job.state === 'uploaded') $('#wifiHint').textContent = `Saved ${job.name} on the printer. Start it from the printer's menu.`;
+  else if (LEARN.spool && out.stats && out.stats.grams > LEARN.spool.left) $('#wifiHint').textContent = `Heads up: this print needs ${Math.round(out.stats.grams)} g and the spool has about ${Math.max(0, Math.round(LEARN.spool.left))} g left.`;
   else $('#wifiHint').textContent = 'Close VoxelMaker first: the Aries takes one connection at a time.';
 }
 async function pollStatus() {
@@ -850,7 +1016,11 @@ async function pollStatus() {
   }
   LINK.poll = setTimeout(pollStatus, LINK.status && /BUILDING|PAUSED/.test(LINK.status.state || '') ? 5000 : 8000);
 }
-function setIp(ip) { LINK.ip = ip.trim(); store.set('aries-link-ip', LINK.ip); $('#ipIn').value = LINK.ip; LINK.status = null; LINK.err = ''; renderWifi(); pollStatus(); }
+function setIp(ip) {
+  LINK.ip = ip.trim(); store.set('aries-link-ip', LINK.ip); $('#ipIn').value = LINK.ip; LINK.status = null; LINK.err = '';
+  Object.assign(DIAG, { samples: [], since: 0, sessId: null, seenEv: -1, tele: null, homed: false }); // a different printer
+  renderWifi(); pollStatus(); teleTick();
+}
 $('#ipIn').addEventListener('change', (e) => setIp(e.target.value));
 $('#findBtn').addEventListener('click', async () => {
   const b = $('#findBtn'); b.disabled = true; b.textContent = 'Looking…';
@@ -897,7 +1067,7 @@ api('/api/hello').then((h) => {
   if (!LINK.ip && h.default) LINK.ip = h.default;
   $('#ipIn').value = LINK.ip;
   $('#saveHint').textContent = 'Plain .gcode for a USB stick, or send it over Wi-Fi below.';
-  renderWifi(); pollStatus();
+  renderWifi(); pollStatus(); teleTick(); loadUpkeep();
 }).catch(() => { LINK.on = false; renderWifi(); });
 
 // Aries Link bundle for the hosted page
@@ -917,6 +1087,440 @@ $('#getLinkBtn').addEventListener('click', async () => {
   } catch (err) { if (!(err && err.code === 'declined')) toast('Could not save: ' + ((err && err.message) || 'unknown error')); }
   b.disabled = false; b.textContent = 'Get Aries Link (.zip)';
 });
+
+/* ---------- Printer sheet: live monitor, health tests, leveling, upkeep, history ---------- */
+const FEATURE = (t) => (t >= 0 && t <= 6 ? { label: TYPE_LABEL[t], color: `var(--c${t})` } : { label: 'Start, end, travel', color: 'var(--c7)' });
+const LEVEL_TAG = { bad: 'Problem', warn: 'Check', info: 'Note', ok: 'Good' };
+const DIAG = { open: false, tab: 'live', samples: [], sessId: null, since: 0, tele: null, seenEv: -1, teleT: 0, history: null, view: null, jobs: {}, homed: false, armed: null, armT: 0 };
+const nowS = () => Date.now() / 1000;
+const fmtClock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const fmtDur = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${String(m).padStart(2, '0')} min` : m ? `${m} min` : `${s} s`; };
+const fmtX = (s, span) => span < 600 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : span < 7200 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
+
+function findsHTML(list, empty) {
+  if (!list || !list.length) return `<p class="hint">${esc(empty || 'Nothing yet.')}</p>`;
+  return list.map((f) => `<div class="find ${esc(f.level)}"><span class="tag">${LEVEL_TAG[f.level] || f.level}</span><b>${esc(f.title)}</b><p>${esc(f.detail)}</p></div>`).join('');
+}
+function tilesHTML(items) { return items.filter(Boolean).map(([v, l]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join(''); }
+
+/* One temperature over time: a 2px line, a dashed target, and optional rows underneath for the feature being
+   printed and the part fan. Nozzle and bed get separate charts: one axis each, never a second scale. */
+function tempChart(host, pts, opt = {}) {
+  host.innerHTML = '';
+  if (!pts.length) { host.innerHTML = `<p class="hint">${esc(opt.empty || 'No readings yet.')}</p>`; return; }
+  const W = Math.max(320, host.clientWidth || 640), rows = (opt.band ? 1 : 0) + (opt.fan ? 1 : 0);
+  const m = { l: 38, r: 58, t: 10, b: 24 }, ph = opt.h || 170, rowH = 12, H = m.t + ph + m.b + rows * (rowH + 6);
+  const t0 = opt.t0 ?? pts[0].t, t1 = Math.max(pts[pts.length - 1].t, t0 + 30), span = t1 - t0;
+  let lo = Infinity, hi = -Infinity;
+  for (const p of pts) { if (p.v != null) { lo = Math.min(lo, p.v); hi = Math.max(hi, p.v); } if (p.g) { lo = Math.min(lo, p.g); hi = Math.max(hi, p.g); } }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  const pad = Math.max(2, (hi - lo) * 0.08); lo = Math.floor((lo - pad) / 5) * 5; hi = Math.ceil((hi + pad) / 5) * 5;
+  const X = (t) => m.l + ((t - t0) / span) * (W - m.l - m.r), Y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * ph;
+  const step = [5, 10, 20, 25, 50, 100].find((s) => (hi - lo) / s <= 5) || 100;
+  let g = '';
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) g += `<line class="gridl" x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  const xs = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400].find((s) => span / s <= 6) || 28800;
+  for (let s = 0; s <= span; s += xs) g += `<text class="ax" x="${X(t0 + s)}" y="${m.t + ph + 16}" text-anchor="${s === 0 ? 'start' : 'middle'}">${fmtX(s, span)}</text>`;
+  for (const [a, b] of opt.shade || []) g += `<rect class="shade" x="${X(a)}" y="${m.t}" width="${Math.max(1, X(b) - X(a))}" height="${ph}"/>`;
+  // line, broken where readings are missing for more than a minute
+  let d = '', tg = '', prev = null, prevG = null;
+  for (const p of pts) {
+    if (p.v != null) { d += (prev && p.t - prev.t < 60 ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p.v).toFixed(1); prev = p; }
+    if (p.g) { const y = Y(p.g).toFixed(1); tg += prevG && prevG.g === p.g && p.t - prevG.t < 60 ? `L${X(p.t).toFixed(1)} ${y}` : `M${X(p.t).toFixed(1)} ${y}`; prevG = p; } else prevG = null;
+  }
+  const lastG = [...pts].reverse().find((p) => p.g);
+  if (tg) g += `<path class="tg" d="${tg}"/>`;
+  if (lastG) g += `<text class="lab" x="${W - m.r + 6}" y="${Y(lastG.g) + 4}">target</text>`;
+  g += `<path class="ln" d="${d}"/>`;
+  let y = m.t + ph + m.b;
+  if (opt.band) {
+    let run = null; const segs = [];
+    for (const p of pts) { const ty = p.s?.ty ?? 8; if (!run || run.ty !== ty) { if (run) run.b = p.t; run = { a: p.t, b: p.t, ty }; segs.push(run); } else run.b = p.t; }
+    for (const sg of segs) { const x = X(sg.a), w = Math.max(1, X(sg.b) - x); g += `<rect x="${x + (w > 4 ? 1 : 0)}" y="${y}" width="${w > 4 ? w - 2 : w}" height="${rowH}" rx="2" fill="${FEATURE(sg.ty).color}"/>`; }
+    g += `<text class="ax" x="${m.l - 6}" y="${y + 10}" text-anchor="end">part</text>`;
+    y += rowH + 6;
+  }
+  if (opt.fan) {
+    let a = null;
+    const fanRect = (s, e) => { g += `<rect x="${X(s)}" y="${y}" width="${Math.max(1, X(e) - X(s))}" height="${rowH}" rx="2" fill="var(--c2)" opacity="0.55"/>`; };
+    for (const p of pts) { const on = (p.s?.fan || 0) > 0; if (on && a == null) a = p.t; if (!on && a != null) { fanRect(a, p.t); a = null; } }
+    if (a != null) fanRect(a, pts[pts.length - 1].t);
+    g += `<text class="ax" x="${m.l - 6}" y="${y + 10}" text-anchor="end">fan</text>`;
+  }
+  const last = [...pts].reverse().find((p) => p.v != null);
+  const label = `${opt.title || 'Temperature'}: ${pts.length} readings over ${fmtDur(span)}${last ? `, now ${last.v.toFixed(0)} °C` : ''}${lastG ? `, target ${lastG.g} °C` : ''}.`;
+  host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${g}<line class="xh" y1="${m.t}" y2="${m.t + ph}" visibility="hidden"/><circle class="dot" r="4" visibility="hidden"/><rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="hit"/></svg>`;
+  const svg = host.querySelector('svg'), xh = svg.querySelector('.xh'), dot = svg.querySelector('.dot');
+  let tip = null;
+  const hide = () => { xh.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip?.remove(); tip = null; };
+  svg.querySelector('.hit').addEventListener('pointermove', (e) => {
+    const r = svg.getBoundingClientRect(), sx = ((e.clientX - r.left) / r.width) * W, t = t0 + ((sx - m.l) / (W - m.l - m.r)) * span;
+    let lo2 = 0, hi2 = pts.length - 1;
+    while (hi2 - lo2 > 1) { const mid = (lo2 + hi2) >> 1; if (pts[mid].t < t) lo2 = mid; else hi2 = mid; }
+    const p = Math.abs(pts[lo2].t - t) < Math.abs(pts[hi2].t - t) ? pts[lo2] : pts[hi2];
+    if (p.v == null) return hide();
+    xh.setAttribute('x1', X(p.t)); xh.setAttribute('x2', X(p.t)); xh.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', X(p.t)); dot.setAttribute('cy', Y(p.v)); dot.setAttribute('visibility', 'visible');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'tip'; host.appendChild(tip); }
+    const lines = [`<span class="num">${esc(fmtX(p.t - t0, span))} · ${fmtClock(p.t)}</span>`, `<b class="num">${p.v.toFixed(1)} °C</b>${p.g ? ` <span class="num">target ${p.g}</span>` : ''}`];
+    if (opt.band && p.s) lines.push(`<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${FEATURE(p.s.ty ?? 8).color}"></i> ${esc(FEATURE(p.s.ty ?? 8).label)}${p.s.ly != null ? ` · layer ${p.s.ly + 1}` : ''}</span>`);
+    if (opt.fan && p.s) lines.push(`<span>Fan ${Math.round((p.s.fan || 0) * 100)}%${p.s.fl ? ` · ${p.s.fl.toFixed(1)} mm³/s` : ''}</span>`);
+    tip.innerHTML = lines.join('');
+    const px = (X(p.t) / W) * r.width, left = px > r.width - 190 ? px - tip.offsetWidth - 12 : px + 12;
+    tip.style.left = left + 'px'; tip.style.top = ((Y(p.v) / H) * r.height - 20) + 'px';
+  });
+  svg.addEventListener('pointerleave', hide);
+}
+function legendHTML(samples) {
+  const seen = new Set(samples.map((s) => s.ty ?? 8));
+  return [0, 1, 2, 3, 4, 5, 6, 8].filter((t) => seen.has(t)).map((t) => `<span><i style="background:${FEATURE(t).color}"></i>${esc(FEATURE(t).label)}</span>`).join('') + (samples.some((s) => s.fan > 0) ? '<span><i style="background:var(--c2);opacity:.55"></i>Part fan on</span>' : '');
+}
+function drawPrintCharts(samples, ids) {
+  const run = samples.filter((s) => s.s === 'BUILDING_FROM_SD' || s.s === 'PAUSED' || s.nt || s.bt);
+  const use = run.length ? run : samples;
+  const t0 = use.length ? use[0].t : 0, printing = use.some((s) => s.ly != null);
+  tempChart($(ids.nozzle), use.map((s) => ({ t: s.t, v: s.n, g: s.nt, s })), { band: printing, fan: printing, t0, title: 'Nozzle temperature', empty: 'No readings yet. They appear while the page is open or a print is running.' });
+  tempChart($(ids.bed), use.map((s) => ({ t: s.t, v: s.b, g: s.bt, s })), { t0, h: 120, title: 'Bed temperature', empty: 'No readings yet.' });
+  if (ids.legend) $(ids.legend).innerHTML = printing ? legendHTML(use) : '';
+}
+function csvOf(samples) {
+  const cols = ['t', 's', 'n', 'nt', 'b', 'bt', 'd', 'T', 'ly', 'ty', 'fan', 'fl', 'est'];
+  return ['time,state,nozzle,nozzle_target,bed,bed_target,byte,total_bytes,layer,feature,fan,flow_mm3s,estimated_s', ...samples.map((s) => cols.map((c) => c === 't' ? new Date(s.t * 1000).toISOString() : c === 'ty' ? (s.ty != null ? FEATURE(s.ty).label : '') : (s[c] ?? '')).join(','))].join('\n');
+}
+
+/* ---- sheet chrome ---- */
+function setTopH() { document.documentElement.style.setProperty('--top-h', $('.top').getBoundingClientRect().height + 'px'); }
+function openSheet(tab) {
+  DIAG.open = true; $('#sheet').hidden = false; setTopH();
+  if (tab) DIAG.tab = tab;
+  renderSheet(); teleTick(true);
+}
+function closeSheet() { DIAG.open = false; $('#sheet').hidden = true; }
+$('#printerBtn').addEventListener('click', () => (DIAG.open ? closeSheet() : openSheet()));
+$('#sheetClose').addEventListener('click', closeSheet);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && DIAG.open) closeSheet(); });
+window.addEventListener('resize', () => { if (DIAG.open) { setTopH(); renderTab(); } });
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; DIAG.tab = b.dataset.v; renderSheet(); });
+function renderSheet() {
+  for (const b of $('#tabs').children) { b.classList.toggle('on', b.dataset.v === DIAG.tab); b.setAttribute('aria-selected', b.dataset.v === DIAG.tab); }
+  for (const sec of document.querySelectorAll('#sheetBody [data-tab]')) sec.hidden = sec.dataset.tab !== DIAG.tab;
+  $('#needLink').hidden = LINK.on || DIAG.tab === 'level';
+  if (!LINK.on && DIAG.tab !== 'level') for (const sec of document.querySelectorAll('#sheetBody [data-tab]')) sec.hidden = true;
+  renderTab();
+}
+function renderTab() {
+  const st = DIAG.tele?.status;
+  $('#sheetPill').textContent = !LINK.on ? 'Needs Aries Link' : !LINK.ip ? 'Add the printer' : DIAG.tele?.error ? 'Not reachable' : st ? (STATE_TEXT[st.s] || st.s || 'Connected') : 'Connecting…';
+  $('#sheetPill').className = 'pill' + (!LINK.on || !LINK.ip ? '' : DIAG.tele?.error ? ' err' : st && /BUILDING|PAUSED/.test(st.s) && st.s !== 'BUILDING_COMPLETED' ? ' work' : st ? ' ok' : ' work');
+  if (DIAG.tab === 'live') renderLive();
+  else if (DIAG.tab === 'tests') renderTests();
+  else if (DIAG.tab === 'level') renderLevel();
+  else if (DIAG.tab === 'upkeep') loadUpkeep();
+  else if (DIAG.tab === 'history') renderHistory();
+  else if (DIAG.tab === 'info') renderInfo();
+}
+
+/* ---- telemetry: polled fast while the sheet is open, slowly otherwise (for alerts and follow-along) ---- */
+async function teleTick(now) {
+  clearTimeout(DIAG.teleT);
+  if (LINK.on && LINK.ip && (DIAG.open || !document.hidden)) {
+    try {
+      const asked = DIAG.since;
+      const r = await api(`/api/telemetry?ip=${encodeURIComponent(LINK.ip)}&since=${asked}`);
+      const sid = r.session?.id || null;
+      if (sid !== DIAG.sessId) { DIAG.sessId = sid; DIAG.samples = []; DIAG.since = 0; if (asked !== 0) return teleTick(true); }
+      DIAG.samples.push(...r.samples); if (DIAG.samples.length > 30000) DIAG.samples.splice(0, DIAG.samples.length - 30000);
+      if (r.samples.length) DIAG.since = r.samples[r.samples.length - 1].t;
+      DIAG.tele = r;
+      handleEvents(r.events);
+      follow(r.status, r.session);
+      if (DIAG.open) renderTab();
+    } catch (e) { DIAG.tele = Object.assign({}, DIAG.tele, { error: e.message }); if (DIAG.open) renderTab(); }
+  }
+  const printing = DIAG.tele?.session;
+  DIAG.teleT = setTimeout(teleTick, DIAG.open ? 2500 : printing ? 8000 : 20000);
+}
+const NOTIFY_KINDS = { done: 'Print finished', self_pause: 'Printer paused itself', stall: 'Print not progressing', abnormal_temp: 'Temperature problem', cancelled: 'Print stopped' };
+function handleEvents(evs) {
+  if (!evs || !evs.length) return;
+  const top = evs[evs.length - 1].n;
+  if (DIAG.seenEv < 0) { DIAG.seenEv = top; return; } // don't replay old events when the page opens
+  for (const e of evs) {
+    if (e.n <= DIAG.seenEv) continue;
+    if (NOTIFY_KINDS[e.kind]) {
+      toast(e.msg);
+      if (store.get('aries-notify') && 'Notification' in window && Notification.permission === 'granted') {
+        try { new Notification(NOTIFY_KINDS[e.kind], { body: e.msg, tag: 'aries-' + e.kind }); } catch {}
+      }
+    }
+  }
+  DIAG.seenEv = top;
+}
+$('#notifyBtn').addEventListener('click', async () => {
+  if (!('Notification' in window)) { toast('This browser can’t show notifications.'); return; }
+  if (store.get('aries-notify')) { store.set('aries-notify', false); renderLive(); return; }
+  const p = await Notification.requestPermission();
+  store.set('aries-notify', p === 'granted');
+  toast(p === 'granted' ? 'You’ll get a notification when a print finishes, pauses itself or stalls.' : 'Notifications are blocked for this page.');
+  renderLive();
+});
+
+/* ---- follow the print in the 3D preview when the printing file is the one sliced here ---- */
+let posMarker = null;
+function follow(st, sess) {
+  const on = !!(st && sess && out.bytes && out.preview && st.T === out.bytes.length && $('#followChk').checked && st.ly != null);
+  $('#followRow').hidden = !(st && sess && out.bytes && st.T === out.bytes.length);
+  if (!on) { if (posMarker) { scene.remove(posMarker); posMarker = null; needsRender = true; } return; }
+  setLayer(Math.min(out.preview.length - 1, st.ly));
+  const text = new TextDecoder().decode(out.bytes.subarray(Math.max(0, st.d - 600), st.d));
+  const mm = [...text.matchAll(/X(-?[\d.]+) Y(-?[\d.]+)/g)].pop();
+  if (!mm) return;
+  const ox = S.origin === 'center' ? S.bedX / 2 : 0, oy = S.origin === 'center' ? S.bedY / 2 : 0;
+  if (!posMarker) { posMarker = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshBasicMaterial({ color: col('--fg') })); scene.add(posMarker); }
+  posMarker.position.set(+mm[1] + ox, +mm[2] + oy, (out.preview[Math.min(out.preview.length - 1, st.ly)].z || 0) + 1);
+  needsRender = true;
+}
+$('#followChk').addEventListener('change', () => follow(DIAG.tele?.status, DIAG.tele?.session));
+
+/* ---- Live tab ---- */
+function renderLive() {
+  const r = DIAG.tele, st = r?.status, sess = r?.session;
+  $('#notifyBtn').textContent = store.get('aries-notify') ? 'Notifications on' : 'Notify me';
+  if (!LINK.ip) { $('#lvTitle').textContent = 'Add the printer in the Print over Wi-Fi panel first'; $('#lvTiles').innerHTML = ''; return; }
+  const samples = DIAG.samples;
+  if (sess && st) {
+    const elapsed = st.t - sess.start, prog = st.T ? st.d / st.T : 0;
+    const pace = LEARN.pace || sess.analysis?.metrics?.pace || 1;
+    const left = sess.est_seconds && st.est != null ? Math.max(0, (sess.est_seconds - st.est) * pace) : null;
+    $('#lvTitle').textContent = `${STATE_TEXT[st.s] || st.s}: ${sess.file || 'a file'}`;
+    $('#lvTiles').innerHTML = tilesHTML([[Math.round(prog * 100) + '%', 'done'], sess.layers ? [`${(st.ly ?? 0) + 1} / ${sess.layers.length}`, 'layer'] : null, [fmtDur(elapsed), 'elapsed'], left != null ? [fmtDur(left), LEARN.pace ? 'left (learned speed)' : 'left (estimate)'] : null, [`${Math.round(st.n ?? 0)} / ${Math.round(st.nt ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} / ${Math.round(st.bt ?? 0)} °C`, 'bed']]);
+    $('#lvProg').hidden = false; $('#lvProg i').style.width = (prog * 100).toFixed(1) + '%';
+    $('#lvFinds').innerHTML = findsHTML(sess.analysis?.findings, 'Watching. Findings appear after a minute or two of printing.') + (sess.indexed ? '' : '<p class="hint">This file wasn’t sent from Aries Slice, so temperatures can’t be matched to layers and features.</p>');
+  } else {
+    $('#lvTitle').textContent = st ? `${STATE_TEXT[st.s] || st.s || 'Connected'}${r?.ambient ? ` · room about ${r.ambient} °C` : ''}` : r?.error ? 'Printer not reachable' : 'Connecting…';
+    $('#lvTiles').innerHTML = st ? tilesHTML([[`${Math.round(st.n ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} °C`, 'bed'], r?.ambient ? [`${r.ambient} °C`, 'room (from idle bed)'] : null]) : r?.error ? `<p class="hint">${esc(r.error)}</p>` : '';
+    $('#lvProg').hidden = true;
+    const amb = r?.ambient;
+    const tips = [];
+    if (amb != null && amb < 16) tips.push({ level: 'warn', title: `The room is cold (about ${amb} °C)`, detail: 'Parts are more likely to warp and lift, ABS and PETG especially. Keep the printer out of drafts or put a box over it.' });
+    $('#lvFinds').innerHTML = findsHTML(tips, 'Not printing. Findings from your last print are in History.');
+  }
+  drawPrintCharts(samples, { nozzle: '#chNozzle', bed: '#chBed', legend: '#lgNozzle' });
+  const evs = (r?.events || []).slice(-12).reverse();
+  $('#lvEvents').innerHTML = evs.length ? evs.map((e) => `<div><time>${fmtClock(e.t)}</time><span>${esc(e.msg)}</span></div>`).join('') : '<p class="hint">Nothing yet.</p>';
+}
+
+/* ---- Health tests ---- */
+function testCard(kind) { return document.querySelector(`[data-test="${kind}"]`); }
+function renderTests() {
+  if (!DIAG.baselines) api('/api/baselines').then((b) => { DIAG.baselines = b; renderTests(); }).catch(() => {});
+  for (const kind of ['heater', 'bed', 'fan']) {
+    const card = testCard(kind), job = DIAG.jobs[kind], q = (r) => card.querySelector(`[data-role="${r}"]`);
+    const running = job && /queued|connecting|running/.test(job.state);
+    const base = DIAG.baselines?.[kind];
+    q('pill').textContent = running ? 'Running' : base ? `Baseline ${new Date(base.date * 1000).toLocaleDateString()}` : 'No baseline yet';
+    q('pill').className = 'pill' + (running ? ' work' : '');
+    q('run').disabled = !LINK.ip || Object.values(DIAG.jobs).some((j) => j && /queued|connecting|running/.test(j.state));
+    q('run').textContent = DIAG.armed === kind ? 'Printer clear? Click to start' : `Run ${kind} test`;
+    q('run').classList.toggle('armed', DIAG.armed === kind);
+    q('stop').hidden = !running; q('reset').hidden = running || !base;
+    q('phase').textContent = job ? (job.state === 'error' ? job.message : job.phase || '') : '';
+    if (job && job.series.length) {
+      const target = job.target, t0 = 0;
+      const pts = job.series.map(([t, v]) => ({ t, v, g: target }));
+      const shade = job.fan_on != null ? [[job.fan_on, job.fan_off ?? pts[pts.length - 1].t]] : [];
+      tempChart(q('chart'), pts, { t0, h: 140, shade, title: kind === 'bed' ? 'Bed temperature' : 'Nozzle temperature' });
+      if (shade.length) q('chart').insertAdjacentHTML('beforeend', '<div class="legend"><span><i style="background:color-mix(in srgb, var(--c2) 30%, transparent)"></i>Part fan at full</span></div>');
+    } else q('chart').innerHTML = '';
+    q('finds').innerHTML = job?.findings ? findsHTML(job.findings) : '';
+    const m = job?.metrics, b = job?.baseline;
+    const was = (k, unit) => (b?.[k] != null ? ` (first test ${Math.round(b[k])}${unit})` : '');
+    q('tiles').innerHTML = !m ? '' : kind === 'fan'
+      ? tilesHTML([[`${m.dip} °C`, 'dip with the fan at full' + was('dip', ' °C')], m.recover != null ? [`${m.recover} s`, 'to recover'] : null])
+      : tilesHTML([m.time_to_target != null ? [`${Math.round(m.time_to_target)} s`, 'to reach target' + was('time_to_target', ' s')] : null, m.rate != null ? [`${m.rate} °C/s`, 'fastest heating'] : null, m.overshoot != null ? [`${m.overshoot} °C`, 'overshoot'] : null, m.ripple != null ? [`±${m.ripple} °C`, 'steadiness at target'] : null]);
+  }
+}
+async function runTest(kind) {
+  const card = testCard(kind), target = +card.querySelector('[data-role="target"]').value;
+  DIAG.armed = null;
+  try {
+    let job = await api(`/api/test?ip=${encodeURIComponent(LINK.ip)}&kind=${kind}&target=${target}`, { method: 'POST' });
+    DIAG.jobs[kind] = job; renderTests();
+    while (/queued|connecting|running/.test(job.state)) {
+      await new Promise((r) => setTimeout(r, 1000));
+      job = await api('/api/job?id=' + job.id); DIAG.jobs[kind] = job;
+      if (DIAG.open && DIAG.tab === 'tests') renderTests();
+    }
+    if (job.state === 'done' && job.baseline == null) DIAG.baselines = null; // first run became the baseline
+    renderTests();
+  } catch (e) { toast(e.message); DIAG.jobs[kind] = { state: 'error', message: e.message, series: [] }; renderTests(); }
+}
+for (const kind of ['heater', 'bed', 'fan']) {
+  const card = testCard(kind), q = (r) => card.querySelector(`[data-role="${r}"]`);
+  q('run').addEventListener('click', () => {
+    if (DIAG.armed === kind) return runTest(kind);
+    DIAG.armed = kind; clearTimeout(DIAG.armT); DIAG.armT = setTimeout(() => { DIAG.armed = null; renderTests(); }, 6000); renderTests();
+  });
+  q('stop').addEventListener('click', async () => { const j = DIAG.jobs[kind]; if (j) await api('/api/test/stop?id=' + j.id, { method: 'POST' }).catch(() => {}); });
+  q('reset').addEventListener('click', async () => { await api('/api/baselines/reset?kind=' + kind, { method: 'POST' }).catch(() => {}); DIAG.baselines = null; renderTests(); toast('The next run becomes the new baseline.'); });
+}
+
+/* ---- Leveling: level-check ratings and the paper-test helper ---- */
+const LV_NAMES = ['back left', 'back middle', 'back right', 'middle left', 'centre', 'middle right', 'front left', 'front middle', 'front right'];
+let lvRatings = store.get('aries-level-ratings') || Array(9).fill(null);
+function diagnoseLevel(r) {
+  // r: +1 = gaps (nozzle too far), 0 = good, -1 = squished (too close), null = not rated
+  const pts = A.LEVEL_POINTS.map(([x, y], i) => ({ x: x / 70, y: y / 70, v: r[i], name: LV_NAMES[i] })).filter((p) => p.v != null);
+  if (pts.length < 4) return [{ level: 'info', title: 'Rate at least the four corners', detail: 'The corners say which way the bed tilts; the centre shows whether it is warped.' }];
+  if (pts.every((p) => p.v === 0)) return [{ level: 'ok', title: 'Your bed is level', detail: 'Every square printed well. Re-check after moving the printer or every 25 print hours.' }];
+  // least-squares plane v = a + b x + c y
+  const n = pts.length, sx = pts.reduce((s, p) => s + p.x, 0), sy = pts.reduce((s, p) => s + p.y, 0);
+  const sxx = pts.reduce((s, p) => s + p.x * p.x, 0), syy = pts.reduce((s, p) => s + p.y * p.y, 0), sxy = pts.reduce((s, p) => s + p.x * p.y, 0);
+  const sv = pts.reduce((s, p) => s + p.v, 0), sxv = pts.reduce((s, p) => s + p.x * p.v, 0), syv = pts.reduce((s, p) => s + p.y * p.v, 0);
+  const Mx = [[n, sx, sy], [sx, sxx, sxy], [sy, sxy, syy]], V = [sv, sxv, syv];
+  const det3 = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const D = det3(Mx);
+  if (Math.abs(D) < 1e-9) return [{ level: 'info', title: 'Rate squares on both sides', detail: 'Rate squares in at least two rows and two columns so the tilt can be worked out.' }];
+  const solve = (k) => det3(Mx.map((row, i) => row.map((v, j) => (j === k ? V[i] : v)))) / D;
+  const a = solve(0), b = solve(1), c = solve(2);
+  const out = [];
+  const corners = [['back left', -1, 1], ['back right', 1, 1], ['front left', -1, -1], ['front right', 1, -1]].map(([name, x, y]) => ({ name, v: a + b * x + c * y }));
+  const far = corners.filter((k) => k.v > 0.35), close = corners.filter((k) => k.v < -0.35);
+  if (Math.abs(b) < 0.25 && Math.abs(c) < 0.25 && Math.abs(a) >= 0.4) {
+    out.push({ level: 'warn', title: a > 0 ? 'The nozzle is too far from the whole bed' : 'The nozzle is too close to the whole bed', detail: a > 0 ? 'The bed is level but low. Raise it toward the nozzle by the same amount at every adjustment point, or lower the Z offset in the printer’s settings if your firmware has one.' : 'The bed is level but high. Lower it away from the nozzle by the same amount at every adjustment point, or raise the Z offset.' });
+  } else {
+    const side = [];
+    if (Math.abs(b) >= 0.25) side.push(b > 0 ? 'the right side is further from the nozzle than the left' : 'the left side is further from the nozzle than the right');
+    if (Math.abs(c) >= 0.25) side.push(c > 0 ? 'the back is further from the nozzle than the front' : 'the front is further from the nozzle than the back');
+    if (side.length) out.push({ level: 'warn', title: 'The bed is tilted', detail: side.join(', and ').replace(/^./, (ch) => ch.toUpperCase()) + '.' });
+    // name whole sides when both of their corners need the same change
+    const group = (list) => {
+      const names = new Set(list.map((k) => k.name)), outN = [];
+      for (const [side, x, y] of [['left side', 'back left', 'front left'], ['right side', 'back right', 'front right'], ['back edge', 'back left', 'back right'], ['front edge', 'front left', 'front right']]) {
+        if (names.has(x) && names.has(y)) { outN.push(side); names.delete(x); names.delete(y); }
+      }
+      return outN.concat([...names].map((n) => n + ' corner'));
+    };
+    for (const nm of group(far)) out.push({ level: 'warn', title: `Raise the ${nm}`, detail: `Bring the ${nm} of the bed up toward the nozzle, a little at a time, then reprint the level check.` });
+    for (const nm of group(close)) out.push({ level: 'warn', title: `Lower the ${nm}`, detail: `Drop the ${nm} of the bed away from the nozzle, a little at a time, then reprint the level check.` });
+  }
+  const centre = r[4];
+  if (centre != null) {
+    const resid = centre - a; // centre against the plane through the rest
+    if (resid >= 0.9) out.push({ level: 'info', title: 'The bed looks dished (low in the middle)', detail: 'Corner screws can’t fix a warped plate. Level so the corners are very slightly close, and use a brim or raft for large parts. A glass or PEI plate on top flattens it.' });
+    if (resid <= -0.9) out.push({ level: 'info', title: 'The bed looks domed (high in the middle)', detail: 'Corner screws can’t fix a warped plate. Level so the corners are very slightly far, and use a brim or raft for large parts.' });
+  }
+  if (!out.length) out.push({ level: 'ok', title: 'Nearly level', detail: 'Only small differences. A quarter turn at the off squares should finish it.' });
+  return out;
+}
+function renderLevel() {
+  const opts = [[1, 'Gaps'], [0, 'Good'], [-1, 'Squished']];
+  $('#lvGrid').innerHTML = LV_NAMES.map((nm, i) => `<div class="lv-cell"><b>${esc(nm)}</b><div class="seg" data-i="${i}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${lvRatings[i] === v ? 'on' : ''}" aria-pressed="${lvRatings[i] === v}">${l}</button>`).join('')}</div></div>`).join('');
+  $('#lvResult').innerHTML = findsHTML(diagnoseLevel(lvRatings));
+  $('#lvPill').textContent = !LINK.on ? 'Needs Aries Link' : DIAG.homed ? 'Homed' : 'Home first';
+  $('#lvPill').className = 'pill' + (DIAG.homed ? ' ok' : '');
+  for (const id of ['#lvHome', '#lvRaise', '#lvOff']) $(id).disabled = !LINK.on || !LINK.ip;
+  $('#lvHome').textContent = DIAG.armed === 'home' ? 'Bed clear? Click to home' : 'Home';
+  $('#lvHome').classList.toggle('armed', DIAG.armed === 'home');
+  $('#lvPts').innerHTML = LV_NAMES.map((nm, i) => `<button class="btn" data-p="${i}" ${!LINK.on || !DIAG.homed ? 'disabled' : ''}>${i + 1}. ${esc(nm)}</button>`).join('');
+}
+$('#lvGrid').addEventListener('click', (e) => {
+  const b = e.target.closest('button'), segEl = e.target.closest('[data-i]'); if (!b || !segEl) return;
+  const i = +segEl.dataset.i, v = +b.dataset.v;
+  lvRatings[i] = lvRatings[i] === v ? null : v; store.set('aries-level-ratings', lvRatings); renderLevel();
+});
+$('#lvClearBtn').addEventListener('click', () => { lvRatings = Array(9).fill(null); store.set('aries-level-ratings', lvRatings); renderLevel(); });
+$('#lvLoadBtn').addEventListener('click', () => {
+  setModel('Level check', A.levelTestMesh(S), true);
+  $('#fileTris').textContent = 'nine 25 mm squares, one layer';
+  toast('Level check loaded. Send it, then rate each square here.');
+});
+async function levelMove(q, label) {
+  $('#lvMsg').textContent = label + '…';
+  try { const r = await api(`/api/level?ip=${encodeURIComponent(LINK.ip)}&${q}`, { method: 'POST' }); $('#lvMsg').textContent = r.msg; return true; }
+  catch (e) { $('#lvMsg').textContent = e.message; return false; }
+}
+$('#lvHome').addEventListener('click', async () => {
+  if (DIAG.armed !== 'home') { DIAG.armed = 'home'; clearTimeout(DIAG.armT); DIAG.armT = setTimeout(() => { DIAG.armed = null; renderLevel(); }, 6000); renderLevel(); return; }
+  DIAG.armed = null; renderLevel();
+  if (await levelMove('action=home', 'Homing')) { DIAG.homed = true; $('#lvMsg').textContent = 'Homed. Pick a point; the nozzle moves there and lowers to paper height.'; }
+  renderLevel();
+});
+$('#lvRaise').addEventListener('click', () => levelMove('action=raise', 'Raising'));
+$('#lvOff').addEventListener('click', async () => { if (await levelMove('action=off', 'Releasing motors')) DIAG.homed = false; renderLevel(); });
+$('#lvPts').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  for (const x of $('#lvPts').children) x.classList.toggle('on', x === b);
+  await levelMove(`action=point&point=${b.dataset.p}`, 'Moving');
+});
+
+/* ---- Upkeep ---- */
+async function loadUpkeep() {
+  if (!LINK.on) return;
+  try { LEARN.upkeep = await api('/api/upkeep'); LEARN.pace = LEARN.upkeep.pace; LEARN.spool = LEARN.upkeep.spool; } catch (e) { $('#upItems').innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+  const u = LEARN.upkeep;
+  $('#upTiles').innerHTML = tilesHTML([[u.hours.toFixed(1) + ' h', 'printing seen'], [String(u.completed), 'prints finished'], u.pace ? [(u.pace >= 1 ? '+' : '') + Math.round((u.pace - 1) * 100) + '%', `time vs estimate (${u.pace_from} prints)`] : ['–', 'time vs estimate: needs 2 finished prints'], u.spool ? [Math.round(u.spool.left) + ' g', `left on the ${u.spool.material} spool`] : null]);
+  if (u.spool) {
+    const need = out.stats?.grams;
+    $('#spoolInfo').innerHTML = `About <b>${Math.round(u.spool.left)} g</b> left: ${Math.round(u.spool.grams)} g when set, ${Math.round(u.spool.used)} g printed since.` + (need && need > u.spool.left ? ` <b style="color:var(--warn)">The current slice needs ${Math.round(need)} g, more than is left.</b>` : '');
+  }
+  $('#upItems').innerHTML = u.items.map((it) => `<div><span><b>${esc(it.label)}</b><br><small>${esc(it.how)}</small></span><span>${it.due ? `<span class="due">Due</span> ` : `<small>in ${Math.max(0, it.left).toFixed(0)} h</small> `}<button class="btn" data-done="${esc(it.id)}">Done</button></span></div>`).join('');
+  renderResultExtras();
+}
+$('#upItems').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-done]'); if (!b) return;
+  await api('/api/upkeep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ done: b.dataset.done }) }).catch((err) => toast(err.message));
+  loadUpkeep();
+});
+$('#spoolSet').addEventListener('click', async () => {
+  const g = +$('#spoolIn').value;
+  if (!(g > 0 && g <= 5000)) { toast('Enter the grams of filament on the spool, 1 to 5000.'); return; }
+  try { await api('/api/upkeep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spool: { grams: g, material: UI.material } }) }); $('#spoolIn').value = ''; loadUpkeep(); }
+  catch (err) { toast(err.message); }
+});
+
+/* ---- History ---- */
+async function renderHistory() {
+  if (DIAG.view) return;
+  $('#histView').hidden = true; $('#histList').hidden = false;
+  try { DIAG.history = (await api('/api/history')).history; } catch (e) { $('#histList').innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+  const h = DIAG.history;
+  $('#histList').innerHTML = h.length ? h.map((p) => {
+    const worst = (p.findings || []).find((f) => f.level === 'bad' || f.level === 'warn');
+    return `<button data-id="${esc(p.id)}"><b>${esc(p.file || 'Print')}</b><span class="num">${fmtDur(p.seconds)}</span><small>${new Date(p.start * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${p.outcome === 'completed' ? 'finished' : `stopped at ${Math.round(p.progress * 100)}%`}${p.grams_used ? ` · ${p.grams_used} g` : ''}${worst ? ` · ${esc(LEVEL_TAG[worst.level])}: ${esc(worst.title)}` : ''}</small></button>`;
+  }).join('') : '<p class="hint">No prints yet. Prints are recorded while Aries Link is running.</p>';
+}
+$('#histList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-id]'); if (!b) return;
+  try { DIAG.view = await api('/api/log?id=' + encodeURIComponent(b.dataset.id)); } catch (err) { toast(err.message); return; }
+  const { print: p, samples } = DIAG.view;
+  $('#histList').hidden = true; $('#histView').hidden = false;
+  $('#hvTitle').innerHTML = `${esc(p.file || 'Print')} <button class="btn" id="hvCsv">Download readings (CSV)</button>`;
+  $('#hvTiles').innerHTML = tilesHTML([[fmtDur(p.seconds), p.est_seconds ? `took · estimate ${fmtDur(p.est_seconds)}` : 'took'], [p.outcome === 'completed' ? 'Finished' : `Stopped ${Math.round(p.progress * 100)}%`, new Date(p.start * 1000).toLocaleDateString()], p.grams_used ? [p.grams_used + ' g', 'filament used'] : null]);
+  $('#hvFinds').innerHTML = findsHTML(p.findings, 'Nothing stood out.');
+  drawPrintCharts(samples, { nozzle: '#hvNozzle', bed: '#hvBed', legend: '#hvLegend' });
+  $('#hvCsv').onclick = () => { const url = URL.createObjectURL(new Blob([csvOf(samples)], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = (p.file || 'print').replace(/\.gcode$/, '') + '-readings.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); };
+});
+$('#histBack').addEventListener('click', () => { DIAG.view = null; renderHistory(); });
+
+/* ---- Info ---- */
+function renderInfo() {
+  const r = DIAG.tele, i = r?.info || {}, st = r?.status;
+  $('#infoTiles').innerHTML = tilesHTML([[i.machine || '–', 'model'], [i.firmware || '–', 'firmware'], [LINK.ip || '–', 'address'], [st ? (STATE_TEXT[st.s] || st.s) : '–', 'state'], r?.ambient ? [r.ambient + ' °C', 'room (from idle bed)'] : null]);
+}
+$('#probeBtn').addEventListener('click', async () => {
+  $('#probeOut').textContent = 'Reading…';
+  try { const r = await api('/api/probe?ip=' + encodeURIComponent(LINK.ip)); $('#probeOut').textContent = Object.entries(r).map(([k, v]) => `${k}\n${v}`).join('\n\n'); }
+  catch (e) { $('#probeOut').textContent = e.message; }
+});
+
+/* ---- learned speed and spool, shown with the slice result ---- */
+function renderResultExtras() {
+  const st = out.stats; if (!st) return;
+  const base = `${UI.material} · ${S.layerHeight} mm layers · ${st.layers} layers · sliced in ${(out.ms / 1000).toFixed(1)} s`;
+  $('#timeSub').textContent = LEARN.pace && Math.abs(LEARN.pace - 1) > 0.03 ? `${base} · about ${fmtTime(st.time * LEARN.pace)} on your Aries` : base;
+  renderWifi();
+}
 
 let toastT = 0;
 function toast(msg) { let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); } t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 4200); }
