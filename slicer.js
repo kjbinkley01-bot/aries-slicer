@@ -34,22 +34,24 @@
     support: 'off', supportAngle: 55, supportDensity: 15, supportGapLayers: 1, supportGapXY: 0.7, supportRoofLayers: 2,
     adhesion: 'skirt', skirtDistance: 4, skirtLoops: 2, brimWidth: 6, raftMargin: 4, raftGap: 0.2,
     startGcode: [
-      '; ---- Aries start ----',
+      '; ---- Aries start v2 ----',
       'M140 S{bed}           ; heat bed',
-      'M104 S{nozzle}        ; heat nozzle',
       'G90                   ; absolute positions',
       'M82                   ; absolute extrusion',
       'G28                   ; home all axes',
       'G1 Z5 F600',
       'M190 S{bed}           ; wait for bed',
+      'G1 X{left+10} Y{front+4} F4800',
+      'G1 Z0.3 F600          ; wait just above the bed so ooze sticks there instead of dangling',
+      'M104 S{nozzle}        ; heat nozzle',
       'M109 S{nozzle}        ; wait for nozzle',
       'G92 E0',
-      'G1 X{left+10} Y{front+4} Z0.3 F4800 ; purge line along the front',
-      'G1 X{left+110} Y{front+4} E10 F1200',
-      'G1 X{left+110} Y{front+4.6} F1200',
-      'G1 X{left+20} Y{front+4.6} E18 F1200',
+      'G1 E3 F150            ; refill what oozed out',
+      'G1 X{left+110} Y{front+4} E13 F900 ; purge line along the front',
+      'G1 X{left+110} Y{front+4.6} F900',
+      'G1 X{left+20} Y{front+4.6} E21 F900',
+      'G1 X{left+12} F4800   ; wipe the tip on the line',
       'G92 E0',
-      'G1 Z1 F600',
       '; ---- end of start ----'
     ].join('\n'),
     endGcode: [
@@ -65,6 +67,28 @@
       'M84                   ; motors off'
     ].join('\n')
   };
+
+  // The first start code. It heated the nozzle in mid-air and dropped to the purge line in one fast XYZ move, which a real
+  // Aries purged 2-3 mm too high. Browsers that saved it are moved to the current one.
+  const OLD_START = [
+    '; ---- Aries start ----',
+    'M140 S{bed}           ; heat bed',
+    'M104 S{nozzle}        ; heat nozzle',
+    'G90                   ; absolute positions',
+    'M82                   ; absolute extrusion',
+    'G28                   ; home all axes',
+    'G1 Z5 F600',
+    'M190 S{bed}           ; wait for bed',
+    'M109 S{nozzle}        ; wait for nozzle',
+    'G92 E0',
+    'G1 X{left+10} Y{front+4} Z0.3 F4800 ; purge line along the front',
+    'G1 X{left+110} Y{front+4} E10 F1200',
+    'G1 X{left+110} Y{front+4.6} F1200',
+    'G1 X{left+20} Y{front+4.6} E18 F1200',
+    'G92 E0',
+    'G1 Z1 F600',
+    '; ---- end of start ----'
+  ].join('\n');
 
   /* ---------------- STL ---------------- */
 
@@ -808,5 +832,5 @@
     return new Float32Array(tris);
   }
 
-  return { DEFAULTS, T, TYPE_NAMES, GCODE_TYPES, LEVEL_POINTS, levelTestMesh, parseSTL, bounds, slice, toGcode, preview, bedTestMesh, box, _gyroid: gyroid, _SC: SC };
+  return { DEFAULTS, OLD_START, T, TYPE_NAMES, GCODE_TYPES, LEVEL_POINTS, levelTestMesh, parseSTL, bounds, slice, toGcode, preview, bedTestMesh, box, _gyroid: gyroid, _SC: SC };
 });

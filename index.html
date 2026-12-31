@@ -504,6 +504,7 @@ const SIMPLE = {
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const saved = store.get('aries-slice-v1') || {};
 const S = Object.assign({}, A.DEFAULTS, MATERIALS.PLA, saved.s || {});
+if (S.startGcode === A.OLD_START) S.startGcode = A.DEFAULTS.startGcode;
 const UI = Object.assign({ material: 'PLA', quality: 'standard' }, saved.ui || {});
 const M = { name: '', src: null, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], scale: 100, copies: 1, placed: null, size: [0, 0, 0], fits: true, sample: false, overhang: 0 };
 const out = { bytes: null, stats: null, preview: null, stale: true, ms: 0 };
