@@ -26,6 +26,7 @@ const t0 = Date.now(); const log = (...a) => console.log(((Date.now() - t0) / 10
   await p.waitForFunction(() => !document.querySelector('#pstat').hidden, null, { timeout: 15000 });
   log('status pill =', await p.textContent('#linkPill'), '| temps', await p.textContent('#pNozzle'), await p.textContent('#pBed'));
   await p.screenshot({ path: path.join(out, 'e2e-1-ready.png') });
+  await p.check('#showPrinter'); await p.waitForTimeout(300); await p.screenshot({ path: path.join(out, 'e2e-1b-printer.png') }); await p.uncheck('#showPrinter');
   // Upload only
   await p.click('#uploadBtn');
   await p.waitForFunction(() => /Saved .* on the printer/.test(document.querySelector('#wifiHint').textContent), null, { timeout: 60000 });

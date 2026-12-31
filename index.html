@@ -107,7 +107,8 @@ textarea { width: 100%; min-height: 150px; resize: vertical; background: var(--w
 .stage-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stage-bar .seg { background: var(--panel); }
 .stage-bar .seg button { flex: none; padding: 7px 16px; }
-.dims { font: 13px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.dims { font-variant-numeric: tabular-nums; }
+.dims:not(:empty)::after { content: " · "; color: var(--muted); }
 .dims.bad { color: var(--err); }
 .stage { position: relative; min-height: 0; background: var(--scene-bg); border-radius: var(--R); overflow: hidden; display: flex; flex-direction: column; }
 #view { position: relative; flex: 1; min-height: 0; }
@@ -153,18 +154,28 @@ textarea { width: 100%; min-height: 150px; resize: vertical; background: var(--w
 .lc-note.warn { background: color-mix(in srgb, var(--amber) 16%, #1a1a1a); color: var(--fg); }
 .lc-note.warn svg { color: var(--amber); }
 /* ---------- result ---------- */
-.time { font: 500 clamp(34px, 4vw, 44px)/1 var(--font-display); letter-spacing: -0.02em; white-space: nowrap; }
-.time-sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
-.figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.card-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+.ch-ico { width: 40px; height: 40px; border-radius: 50%; background: var(--panel-2); display: grid; place-items: center; color: var(--muted); }
+.ch-ico svg { width: 19px; height: 19px; }
+.time { font: 500 clamp(40px, 4.4vw, 52px)/1 var(--font-display); letter-spacing: -0.02em; white-space: nowrap; padding: 2px 0; }
+.time-sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.stats3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--well); border-radius: var(--r); padding: 12px 0; }
+.stats3 div { padding: 0 14px; border-left: 1px solid var(--line); }
+.stats3 div:first-child { border-left: 0; }
+.stats3 b { display: block; font: 600 16px/1.3 var(--font-mono); white-space: nowrap; }
+.stats3 span { font-size: 12px; color: var(--muted); }
 .fig { background: var(--well); border-radius: var(--r); padding: 9px 11px; }
 .fig b { display: block; font: 600 16px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fig span { font-size: 12px; color: var(--muted); }
-.breakdown { display: grid; gap: 6px; }
-.bd { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
-.bd i { width: 10px; height: 10px; border-radius: 50%; }
-.bd .track { grid-column: 2 / 4; height: 4px; background: var(--well); border-radius: 2px; overflow: hidden; margin-top: -2px; }
-.bd .track i { display: block; height: 100%; width: 0; border-radius: 2px; }
-.bd .v { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.split { display: grid; gap: 12px; padding-top: 2px; }
+.stack { display: flex; gap: 3px; height: 12px; }
+.stack i { display: block; border-radius: 4px; min-width: 4px; }
+.breakdown { display: grid; gap: 2px; }
+.bd { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 44px; align-items: center; gap: 10px; font-size: 13px; padding: 5px 0; }
+.bd i { width: 9px; height: 9px; border-radius: 50%; }
+.bd .pc { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; }
+.bd .v { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hint:empty { display: none; }
 .notes { display: grid; gap: 8px; }
 .note { border-radius: var(--r); padding: 10px 12px; font-size: 13.5px; --sev: var(--muted); background: linear-gradient(90deg, color-mix(in srgb, var(--sev) 13%, #1c1c1c), #202020 70%); border-left: 3px solid var(--sev); display: grid; gap: 6px; }
 .note.err { --sev: var(--err); }
@@ -288,10 +299,9 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
   <div class="workarea">
     <header class="top">
       <div class="chips" id="chips"></div>
-      <div class="file"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7"/></svg><b id="fileName">No model</b><span id="fileTris" class="num"></span></div>
     </header>
     <div class="title-row">
-      <div><h1>Aries Slice</h1><p class="sub" id="subLine">Voxelab Aries · slice, send and watch prints</p></div>
+      <div><h1 id="fileName">Aries Slice</h1><p class="sub"><span class="dims" id="dims"></span><span id="fileTris" class="num">Open an STL to start</span></p></div>
       <div class="top-actions">
         <button class="btn" id="bedTestBtn" title="Five thin squares for checking the first layer and the origin"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="1.5" width="4" height="4"/><rect x="10.5" y="1.5" width="4" height="4"/><rect x="1.5" y="10.5" width="4" height="4"/><rect x="10.5" y="10.5" width="4" height="4"/><rect x="6" y="6" width="4" height="4"/></svg><span>Bed test</span></button>
         <button class="btn" id="printerBtn" title="Printer monitor, health tests, leveling and upkeep"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 9h3l2-5 3 8 2-4h3"/></svg><span>Printer</span></button>
@@ -337,7 +347,7 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
     </aside>
 
     <section class="stage-col" aria-label="Build plate">
-      <div class="stage-bar"><div class="seg" id="modeSeg"><button data-v="model">Model</button><button data-v="preview" class="on">Preview</button></div><span class="dims" id="dims"></span></div>
+      <div class="stage-bar"><div class="seg" id="modeSeg"><button data-v="model">Model</button><button data-v="preview" class="on">Preview</button></div><label class="chk">Show printer <input type="checkbox" id="showPrinter"></label></div>
       <div class="stage" id="stage">
         <div id="view"></div>
         <div class="seg cam" id="camSeg"><button data-v="3d">3D</button><button data-v="top">Top</button><button data-v="front">Front</button></div>
@@ -365,25 +375,26 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
           <div class="live-nums num" id="liveNums"></div>
           <p class="lc-note" id="liveNoteBox"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.2"/></svg><span id="liveNote" role="status"></span></p>
         </div>
-        <div class="stage-foot"><span>Drag to turn · Scroll to zoom · Right-drag to move</span><span id="stageNote"></span></div>
+        <div class="stage-foot"><span>Drag to turn · Scroll to zoom</span><span id="stageNote"></span></div>
         <div class="drop" id="drop" hidden><div>Drop the STL to open it</div></div>
       </div>
     </section>
 
     <aside class="panel right" aria-label="Result">
       <div class="result">
-        <div>
-          <div class="time num" id="timeOut">–</div>
-          <div class="time-sub" id="timeSub">Open an STL to slice it</div>
+        <div class="card-head"><span class="ch-ico"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/></svg></span><div><h2>Print time</h2><div class="time-sub" id="timeSub">Open an STL to slice it</div></div></div>
+        <div class="time num" id="timeOut">–</div>
+        <div class="stats3">
+          <div><b class="num" id="gOut">–</b><span>Filament</span></div>
+          <div><b class="num" id="mOut">–</b><span>Length</span></div>
+          <div><b class="num" id="costOut">–</b><span>Cost</span></div>
         </div>
-        <div class="figs">
-          <div class="fig"><b id="gOut">–</b><span>filament</span></div>
-          <div class="fig"><b id="mOut">–</b><span>length</span></div>
-          <div class="fig"><b id="costOut">–</b><span>cost</span></div>
+        <div class="split" id="splitBox" hidden>
+          <div class="stack" id="stack" aria-hidden="true"></div>
+          <div class="breakdown" id="breakdown"></div>
         </div>
-        <button class="btn primary big" id="saveBtn" disabled>Save G-code</button>
-        <p class="hint" id="saveHint">Plain .gcode for a USB stick. Settings change the slice automatically.</p>
-        <div class="breakdown" id="breakdown"></div>
+        <button class="btn big" id="saveBtn" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg>Save G-code</button>
+        <p class="hint" id="saveHint"></p>
       </div>
       <div class="block" id="wifiBlock">
         <h2>Print over Wi-Fi <span class="pill" id="linkPill">Needs Aries Link</span></h2>
@@ -405,10 +416,10 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
             <button class="btn" id="resumeBtn" hidden>Resume</button>
             <button class="btn" id="cancelBtn" hidden>Cancel print</button>
           </div>
-          <p class="hint" id="wifiHint">Close VoxelMaker first: the Aries takes one connection at a time.</p>
+          <p class="hint" id="wifiHint"></p>
         </div>
         <div class="wifi" id="wifiOff">
-          <p class="hint" style="font-size:14px;color:var(--fg)">The Aries takes prints over Wi-Fi through a raw network connection that web pages aren't allowed to open. <b>Aries Link</b> is a small helper for your Windows PC: it opens this slicer in your browser with a Send and print button.</p>
+          <p class="hint" style="font-size:13.5px;color:var(--fg)">A web page can’t reach the printer by itself. <b>Aries Link</b> is a small helper for your Windows PC that opens this slicer with a Send and print button.</p>
           <ol class="steps">
             <li>Install <a href="https://www.python.org/downloads/">Python 3</a> and tick "Add python.exe to PATH".</li>
             <li>Unzip Aries Link and double-click <b>Start Aries Link.bat</b>.</li>
@@ -420,13 +431,12 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
         <h2>Checks</h2>
         <div class="notes" id="notes"></div>
       </div>
-      <div class="block">
+      <div class="block" id="usbBlock">
         <h2>Printing from USB</h2>
         <ol class="steps">
-          <li>Save the G-code, unzip it if it came as a .zip, and copy the <b>.gcode</b> file onto the USB stick.</li>
-          <li>Level the bed with a sheet of paper under the nozzle at each knob.</li>
+          <li>Save the G-code and copy the <b>.gcode</b> file to a USB stick.</li>
           <li>Put the stick in the Aries and start the file from its print menu.</li>
-          <li>New to this slicer? Print the <b>Bed test</b> first: five squares that should land at the four corners and the centre.</li>
+          <li>First time? Print the <b>Bed test</b> to check the bed is level.</li>
         </ol>
       </div>
     </aside>
@@ -581,6 +591,7 @@ const SIMPLE = {
 
 /* ---------- state ---------- */
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const SHOWP = { live: store.get('aries-printer-live') !== '0', prep: store.get('aries-printer-prep') === '1' };
 const saved = store.get('aries-slice-v1') || {};
 const S = Object.assign({}, A.DEFAULTS, MATERIALS.PLA, saved.s || {});
 if (A.OLD_START.includes(S.startGcode)) S.startGcode = A.DEFAULTS.startGcode;
@@ -675,7 +686,7 @@ function placeModel() {
 function setModel(name, tris, sample) {
   M.name = name; M.src = tris; M.R = [1, 0, 0, 0, 1, 0, 0, 0, 1]; M.scale = 100; M.copies = 1; M.sample = !!sample;
   $('#scaleIn').value = 100; $('#copiesIn').value = 1;
-  $('#fileName').textContent = name;
+  $('#fileName').textContent = name; document.title = `${name} · Aries Slice`;
   $('#fileTris').textContent = sample ? 'sample model' : `${(tris.length / 9).toLocaleString()} triangles`;
   placeModel(); fitCamera(); scheduleSlice(0);
 }
@@ -786,11 +797,11 @@ function updateModelMesh() {
   applyMode();
 }
 function fitCamera(kind) {
-  if (mode === 'live') {
-    const W = S.bedX, D = S.bedY, t = new THREE.Vector3(W / 2, D / 2, kind === 'top' ? 0 : -105);
-    if (kind === 'top') camera.position.set(W / 2, D / 2 - 0.01, 460);
-    else if (kind === 'front') camera.position.set(W / 2, D / 2 - 700, 20);
-    else camera.position.set(W / 2 - 280, D / 2 - 640, 230);
+  if (mode === 'live' || SHOWP.prep) { // frame the whole printer
+    const W = S.bedX, D = S.bedY, t = new THREE.Vector3(W / 2, D / 2 + 10, kind === 'top' ? 0 : -88);
+    if (kind === 'top') camera.position.set(W / 2, D / 2 - 0.01, 760);
+    else if (kind === 'front') camera.position.set(W / 2, D / 2 - 900, -60);
+    else camera.position.set(W / 2 - 400, D / 2 - 800, 190);
     controls.target.copy(t); controls.update(); needsRender = true; return;
   }
   const W = S.bedX, D = S.bedY, h = Math.max(20, M.size[2] || 20);
@@ -891,7 +902,9 @@ function applyMode() {
   for (const o of [pvMain, pvInner, pvRibbon, pvTravel]) if (o) o.visible = !!pv;
   $('#scrub').hidden = !pv || live; $('#liveBar').hidden = !live; $('#dims').hidden = live;
   if (volBox) volBox.visible = !live;
-  machine.visible = live; if (!live) bedGroup.position.z = 0;
+  const shown = SHOWP[live ? 'live' : 'prep']; $('#showPrinter').checked = shown;
+  machine.visible = bedRig.visible = shown; if (volBox) volBox.visible = !shown;
+  if (!live) { head.position.set(S.bedX - 6, S.bedY - 4, 0); rail.position.y = S.bedY - 4; head.visible = rail.visible = true; bedGroup.position.z = 0; } // parked at the back
   needsRender = true;
 }
 function modeButtons(ready = LINK.on && !!LINK.ip) { segFill($('#modeSeg'), [['model', 'Model'], ['preview', 'Preview'], ...(ready ? [['live', 'Live']] : [])], mode, pickMode); }
@@ -902,23 +915,67 @@ function pickMode(v) {
 }
 
 /* ---------- live view: the bed rises and falls under a nozzle that stays at one height, like the real Aries ---------- */
-const FLOOR = -222; // the bed's lowest position reads about 217 mm below the nozzle
+const FLOOR = -226; // the bed's lowest position reads about 217 mm below the nozzle
 const machine = new THREE.Group(); scene.add(machine); machine.visible = false;
-const head = new THREE.Group(), rail = new THREE.Group();
-let hotEnd = null;
+const head = new THREE.Group(), rail = new THREE.Group(), bedRig = new THREE.Group(); bedGroup.add(bedRig); bedRig.visible = false;
+let hotMat = null;
+/* The printer, drawn to the Aries's layout: a cube frame, a gantry on rods at the top, a bed that rides two rods and a screw at the back.
+   The head's footprint is the real one (26 mm left, 32 right, 28 front, 40.5 back of the nozzle); the rest is to scale by eye. */
 function buildMachine() {
-  for (const g of [head, rail, machine]) for (const o of [...g.children]) { g.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
-  const W = S.bedX, D = S.bedY, m = 18, metal = () => new THREE.MeshStandardMaterial({ color: col('--grid-major'), roughness: 0.5, metalness: 0.3 });
-  const bar = (w, d, h, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), metal()); b.position.set(x, y, z); return b; };
-  const top = 46, frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W + 2 * m, D + 2 * m, top - FLOOR)), new THREE.LineBasicMaterial({ color: col('--volume'), transparent: true, opacity: 0.6 }));
-  frame.position.set(W / 2, D / 2, (top + FLOOR) / 2);
-  machine.add(frame, bar(4, D + 2 * m, 4, -m, D / 2, 26), bar(4, D + 2 * m, 4, W + m, D / 2, 26), rail, head);
-  rail.add(bar(W + 2 * m, 4, 4, W / 2, 0, 26));
-  const block = new THREE.Mesh(new THREE.BoxGeometry(30, 26, 28), new THREE.MeshStandardMaterial({ color: col('--muted'), roughness: 0.7 })); block.position.z = 26;
-  const cone = new THREE.CylinderGeometry(5, 0.6, 12, 24); cone.rotateX(Math.PI / 2); cone.translate(0, 0, 6);
-  hotEnd = new THREE.Mesh(cone, new THREE.MeshStandardMaterial({ color: col('--muted'), roughness: 0.4 }));
-  head.add(block, hotEnd);
+  for (const g of [head, rail, bedRig, machine]) { g.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); g.clear(); }
+  const W = S.bedX, D = S.bedY, X0 = -48, X1 = W + 48, Y0 = -42, Y1 = D + 62, TOP = 84, RZ = 46;
+  const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.15, ...o });
+  const shell = () => mat('#2b2b2b'), dark = () => mat('#1d1d1d'), steel = () => mat('#b9b9b6', { roughness: 0.28, metalness: 0.55 }), lime = () => mat('#e9f18f', { roughness: 0.5 });
+  const put = (g, m, x, y, z, to) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); to.add(o); return o; };
+  const edged = (o, color = '#5a5a5a') => { o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 30), new THREE.LineBasicMaterial({ color }))); return o; };
+  const box = (w, d, h, x, y, z, m, to) => put(new THREE.BoxGeometry(w, d, h), m, x, y, z, to);
+  const rod = (r, len, axis, x, y, z, m, to) => { const g = new THREE.CylinderGeometry(r, r, len, 20); if (axis === 'x') g.rotateZ(Math.PI / 2); else if (axis === 'z') g.rotateX(Math.PI / 2); return put(g, m, x, y, z, to); };
+  const slab = (w, d, h, r) => { const sh = new THREE.Shape(); sh.moveTo(-w / 2 + r, -d / 2); sh.lineTo(w / 2 - r, -d / 2); sh.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r); sh.lineTo(w / 2, d / 2 - r); sh.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2); sh.lineTo(-w / 2 + r, d / 2); sh.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r); sh.lineTo(-w / 2, -d / 2 + r); sh.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2); return new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 6 }); };
+  const cx = (X0 + X1) / 2, cy = (Y0 + Y1) / 2, fw = X1 - X0, fd = Y1 - Y0;
+
+  // frame: base with the touch screen, four posts, a top ring, a faint back panel
+  edged(put(slab(fw, fd, 26, 10), shell(), cx, cy, FLOOR - 34, machine));
+  const scr = box(74, 1.5, 15, cx, Y0 - 0.4, FLOOR - 20, mat('#0c0c0c', { emissive: '#35c2d6', emissiveIntensity: 0.35, roughness: 0.3 }), machine); edged(scr, '#3c7f8a');
+  for (const [x, y] of [[X0 + 7, Y0 + 7], [X1 - 7, Y0 + 7], [X0 + 7, Y1 - 7], [X1 - 7, Y1 - 7]]) edged(box(14, 14, TOP - FLOOR + 8, x, y, (TOP + FLOOR) / 2 - 4, shell(), machine), '#484848');
+  for (const y of [Y0 + 7, Y1 - 7]) edged(box(fw - 28, 14, 14, cx, y, TOP - 7, shell(), machine), '#484848');
+  for (const x of [X0 + 7, X1 - 7]) edged(box(14, fd - 28, 14, x, cy, TOP - 7, shell(), machine), '#484848');
+  box(fw - 28, 2, TOP - FLOOR - 6, cx, Y1 - 3, (TOP + FLOOR) / 2 - 4, mat('#242424', { transparent: true, opacity: 0.55 }), machine);
+  // the rods the gantry slides along, and the bed's two rods and screw at the back
+  for (const x of [X0 + 26, X1 - 26]) rod(4, fd - 30, 'y', x, cy, RZ, steel(), machine);
+  for (const x of [W / 2 - 62, W / 2 + 62]) rod(5, TOP - FLOOR - 16, 'z', x, D + 40, (TOP + FLOOR) / 2 - 8, steel(), machine);
+  rod(3.2, TOP - FLOOR - 40, 'z', W / 2, D + 40, (TOP + FLOOR) / 2 - 20, mat('#77756c', { roughness: 0.45, metalness: 0.4 }), machine);
+  machine.add(rail, head);
+
+  // gantry: two rods across, with a block at each end and the belt between
+  for (const z of [RZ - 9, RZ + 9]) rod(4, fw - 52, 'x', cx, 30, z, steel(), rail);
+  for (const x of [X0 + 26, X1 - 26]) edged(box(22, 34, 36, x, 24, RZ, shell(), rail));
+  box(fw - 60, 1.2, 5, cx, 38, RZ, dark(), rail);
+
+  // head, nozzle tip at the origin
+  hotMat = mat('#c9a24a', { roughness: 0.35, metalness: 0.5, emissive: '#ff5a2a', emissiveIntensity: 0 });
+  const tip = new THREE.CylinderGeometry(3.4, 0.5, 5, 20); tip.rotateX(Math.PI / 2); put(tip, hotMat, 0, 0, 2.5, head);
+  box(17, 13, 9, 1.5, 0, 9.5, hotMat, head);                                   // heater block
+  for (let k = 0; k < 6; k++) rod(8.5, 1.3, 'z', 0, 0, 17 + k * 2.6, mat('#8e8e8a', { metalness: 0.4, roughness: 0.4 }), head); // heat sink
+  edged(put(slab(58, 68.5, 46, 7), mat('#3b3b3b'), 3, 6.25, 30.1, head), '#777');              // body: starts at the gantry height, 30.1 mm up
+  edged(box(46, 30, 16, 3, -9, 22, shell(), head));                             // the lower shroud around the heat sink
+  const duct = edged(box(12, 22, 17, -19, -6, 13, dark(), head), '#444'); duct.rotation.y = -0.35; // part-cooling duct, aimed at the nozzle
+  const fan = new THREE.Group(); fan.position.set(3, -28.4, 52); head.add(fan);
+  rod(15, 1.6, 'y', 0, 0, 0, dark(), fan); rod(4.5, 2.6, 'y', 0, -0.4, 0, mat('#3a3a3a'), fan);
+  for (let k = 0; k < 7; k++) { const b = box(10, 0.8, 3.4, 0, -0.9, 0, mat('#3d3d3d'), fan); const a = (k / 7) * Math.PI * 2; b.position.set(Math.cos(a) * 9, -0.9, Math.sin(a) * 9); b.rotation.y = -a + 0.5; }
+  const ring = new THREE.TorusGeometry(15.4, 1.1, 8, 40); ring.rotateX(Math.PI / 2); put(ring, mat('#4a4a4a'), 0, -0.6, 0, fan);
+  box(58.6, 1.2, 2.2, 3, -28.2, 73, lime(), head);                              // accent line along the top front edge
+  box(40, 36, 30, 3, 30, RZ, shell(), head);                                    // the bearing block that rides the gantry rods
+  const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 4, 76), new THREE.Vector3(0, 10, 104), new THREE.Vector3(4, 36, 124), new THREE.Vector3(10, 70, 122)]), 24, 2, 10);
+  put(tube, mat('#e8e8e2', { transparent: true, opacity: 0.6, roughness: 0.3 }), 0, 0, 0, head); // filament tube
+
+  // bed: the plate sits on a tray with a levelling knob under each corner, carried by an arm from the back
+  edged(put(slab(W + 14, D + 14, 4, 6), dark(), W / 2, D / 2, -4.3, bedRig), '#4a4a4a');
+  edged(put(slab(W - 6, D + 6, 5, 4), shell(), W / 2, D / 2 + 4, -17, bedRig));
+  for (const [x, y] of [[14, 14], [W - 14, 14], [14, D - 14], [W - 14, D - 14]]) { rod(1.6, 9, 'z', x, y, -9, steel(), bedRig); rod(8, 5, 'z', x, y, -21, mat('#3a3a3a'), bedRig); }
+  edged(box(170, 24, 44, W / 2, D + 34, -24, shell(), bedRig));
 }
+function setHeat(t) { if (!hotMat) return; const k = Math.max(0, Math.min(1, ((t ?? 20) - 60) / 180)); hotMat.emissiveIntensity = k * 0.9; }
+$('#showPrinter').addEventListener('change', (e) => { const k = mode === 'live' ? 'live' : 'prep'; SHOWP[k] = e.target.checked; store.set('aries-printer-' + k, e.target.checked ? '1' : '0'); applyMode(); fitCamera(); });
 const LIVE = { auto: false, goal: null, shown: null, match: false, t: 0 };
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 /* Glide towards the last reading; returns true while something is still moving. */
@@ -996,12 +1053,12 @@ function renderLiveView() {
   const match = !!(r?.session && isThisPrint(st));
   if (match !== LIVE.match) { LIVE.match = match; applyMode(); }
   if (match && st.ly != null) { if (+$('#layerRange').value !== st.ly) setLayer(st.ly); trimLayer(st); }
-  if (hotEnd && st) hotEnd.material.color = col('--muted').lerp(col('--err'), Math.max(0, Math.min(1, ((st.n ?? 20) - 40) / 160)));
+  setHeat(st?.n);
   const sess = r?.session, mm = (v) => has ? v.toFixed(1) + ' mm' : '–';
   $('#lcName').textContent = sess?.file || 'Voxelab Aries';
   const sp = $('#lcState'); sp.textContent = err ? 'Not reachable' : st ? STATE_TEXT[st.s] || st.s || 'Connected' : 'Connecting…';
   sp.className = 'pill ' + (err ? 'err' : sess ? 'work' : st ? 'ok' : '');
-  $('#lcSub').textContent = `Voxelab Aries · ${LINK.ip || ''}`;
+  $('#lcSub').textContent = sess?.file ? 'Voxelab Aries' : LINK.ip || '';
   $('#lcJob').hidden = !(sess && st);
   if (sess && st) {
     const prog = st.T ? st.d / st.T : 0, pace = LEARN.pace || sess.analysis?.metrics?.pace || 1;
@@ -1022,8 +1079,9 @@ function renderLiveView() {
     : stale ? `No new readings since ${fmtClock(st.t)}, so this may be out of date.`
     : !has ? 'The Aries doesn’t know where its nozzle is until it has homed. It homes at the start of every print.'
     : sess && !match ? 'This file wasn’t sliced on this page just now, so only the bed and nozzle are shown.'
-    : sess ? 'The model fills in as it prints.' : 'Not printing. The bed and nozzle show where the printer is now.';
-  $('#stageNote').textContent = `Readings about every ${sess || st?.nt || st?.bt ? 2 : 5} seconds`;
+    : '';
+  $('#liveNoteBox').hidden = !$('#liveNote').textContent;
+  $('#stageNote').textContent = st && !err ? `Updates every ${sess || st.nt || st.bt ? 2 : 5} seconds` : '';
   needsRender = true;
 }
 buildMachine(); modeButtons(false);
@@ -1092,13 +1150,15 @@ function fmtTime(s) { const m = Math.round(s / 60); return m < 60 ? `${m} min` :
 function renderResult() {
   const st = out.stats; if (!st) return;
   $('#timeOut').textContent = fmtTime(st.time);
-  $('#timeSub').textContent = `${UI.material} · ${S.layerHeight} mm layers · ${st.layers} layers · sliced in ${(out.ms / 1000).toFixed(1)} s`;
   $('#gOut').textContent = st.grams < 100 ? fmt(st.grams, 1) + ' g' : fmt(st.grams, 0) + ' g';
   $('#mOut').textContent = fmt(st.filamentMM / 1000, 2) + ' m';
   $('#costOut').textContent = '$' + fmt(st.cost, 2);
   const tot = st.typeTime.reduce((a, b) => a + b, 0) || 1;
-  $('#breakdown').innerHTML = TYPE_LABEL.map((n, i) => ({ n, i, t: st.typeTime[i] })).filter((r) => r.t > 0.5).sort((a, b) => b.t - a.t)
-    .map((r) => `<div class="bd"><i style="background:var(--c${r.i})"></i><span>${esc(r.n)}</span><span class="v">${fmtTime(r.t * 1.12)}</span><span class="track"><i style="width:${((r.t / tot) * 100).toFixed(1)}%;background:var(--c${r.i})"></i></span></div>`).join('');
+  const parts = TYPE_LABEL.map((n, i) => ({ n, i, t: st.typeTime[i] })).filter((r) => r.t > 0.5).sort((a, b) => b.t - a.t);
+  const short = (t) => t < 45 ? 'under 1 min' : fmtTime(t), share = (r) => { const p = (r.t / tot) * 100; return p < 1 ? '<1%' : Math.round(p) + '%'; };
+  $('#splitBox').hidden = !parts.length;
+  $('#stack').innerHTML = parts.map((r) => `<i style="flex:${(r.t / tot).toFixed(4)};background:var(--c${r.i})"></i>`).join('');
+  $('#breakdown').innerHTML = parts.map((r) => `<div class="bd"><i style="background:var(--c${r.i})"></i><span>${esc(r.n)}</span><span class="v">${short(r.t * 1.12)}</span><span class="pc">${share(r)}</span></div>`).join('');
   $('#saveBtn').disabled = !M.fits;
   checks(); renderResultExtras();
 }
@@ -1124,7 +1184,7 @@ function checks() {
 /* ---------- saving ---------- */
 let downloads = null;
 window.claude?.use?.('downloads').then((d) => { downloads = d; updateSaveHint(); }).catch(() => {});
-function updateSaveHint() { $('#saveHint').textContent = downloads ? 'Saves a .zip with the .gcode inside, because this viewer only saves certain file types. Settings change the slice automatically.' : 'Plain .gcode for a USB stick. Settings change the slice automatically.'; }
+function updateSaveHint() { $('#saveHint').textContent = downloads ? 'Saves as a .zip with the .gcode file inside.' : ''; }
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
 async function deflate(data) {
@@ -1198,6 +1258,7 @@ function pill(text, cls) { const p = $('#linkPill'); p.textContent = text; p.cla
 function renderWifi() {
   renderChips();
   $('#wifiOn').hidden = !LINK.on; $('#wifiOff').hidden = LINK.on;
+  $('#saveBtn').classList.toggle('primary', !LINK.on); $('#usbBlock').hidden = LINK.on;
   modeButtons();
   if (!LINK.on) { pill('Needs Aries Link'); return; }
   const st = LINK.status, job = LINK.job;
@@ -1222,7 +1283,7 @@ function renderWifi() {
     $('#jobPct').textContent = Math.round(pct) + '%'; $('#jobBar').style.width = pct.toFixed(1) + '%';
   } else if (printing && st.percent != null) {
     jb.hidden = false;
-    $('#jobText').textContent = (paused ? 'Paused' : 'Printing') + (st.file ? ' ' + st.file : '') + (st.layer ? ` · ${st.approx ? 'about ' : ''}layer ${st.layer}/${st.layers}` : '');
+    $('#jobText').textContent = (paused ? 'Paused' : 'Printing') + (st.layer ? `, ${st.approx ? 'about ' : ''}layer ${st.layer} of ${st.layers}` : '');
     $('#jobPct').textContent = Math.round(st.percent) + '%'; $('#jobBar').style.width = st.percent + '%';
   } else jb.hidden = true;
   const ready = !!(LINK.ip && out.bytes && !out.stale && M.fits && !sending);
@@ -1237,7 +1298,7 @@ function renderWifi() {
   else if (job && job.state === 'printing') $('#wifiHint').textContent = `Sent ${job.name} in ${job.seconds} s and started printing.`;
   else if (job && job.state === 'uploaded') $('#wifiHint').textContent = `Saved ${job.name} on the printer. Start it from the printer's menu.`;
   else if (LEARN.spool && out.stats && out.stats.grams > LEARN.spool.left) $('#wifiHint').textContent = `Heads up: this print needs ${Math.round(out.stats.grams)} g and the spool has about ${Math.max(0, Math.round(LEARN.spool.left))} g left.`;
-  else $('#wifiHint').textContent = 'Close VoxelMaker first: the Aries takes one connection at a time.';
+  else $('#wifiHint').textContent = st ? '' : 'Close VoxelMaker first. The Aries only talks to one program at a time.';
 }
 async function pollStatus() {
   clearTimeout(LINK.poll);
@@ -1299,7 +1360,6 @@ api('/api/hello').then((h) => {
   LINK.on = true;
   if (!LINK.ip && h.default) LINK.ip = h.default;
   $('#ipIn').value = LINK.ip;
-  $('#saveHint').textContent = 'Plain .gcode for a USB stick, or send it over Wi-Fi below.';
   renderWifi(); pollStatus(); teleTick(); loadUpkeep();
 }).catch(() => { LINK.on = false; renderWifi(); });
 
@@ -1524,7 +1584,7 @@ function follow(st, sess) {
 $('#followChk').addEventListener('change', () => follow(DIAG.tele?.status, DIAG.tele?.session));
 
 const staleSince = (st) => nowS() - st.t > 45;
-const posTiles = (st) => st.x == null ? [] : [[`${st.x.toFixed(1)}, ${st.y.toFixed(1)}`, 'nozzle X, Y (mm)'], [`${st.z0.toFixed(st.z0 < 10 ? 2 : 1)} mm`, 'bed below nozzle']];
+const posTiles = (st) => st.x == null ? [] : [[`${st.x.toFixed(1)}, ${st.y.toFixed(1)}`, 'nozzle X, Y (mm)'], [`${st.z0.toFixed(st.z0 < 10 ? 2 : 1)} mm`, 'bed gap']];
 
 /* ---- Live tab ---- */
 function renderLive() {
@@ -1762,8 +1822,8 @@ $('#probeBtn').addEventListener('click', async () => {
 /* ---- learned speed and spool, shown with the slice result ---- */
 function renderResultExtras() {
   const st = out.stats; if (!st) return;
-  const base = `${UI.material} · ${S.layerHeight} mm layers · ${st.layers} layers · sliced in ${(out.ms / 1000).toFixed(1)} s`;
-  $('#timeSub').textContent = LEARN.pace && Math.abs(LEARN.pace - 1) > 0.03 ? `${base} · about ${fmtTime(st.time * LEARN.pace)} on your Aries` : base;
+  const base = `${UI.material} · ${st.layers} ${st.layers === 1 ? 'layer' : 'layers'} at ${S.layerHeight} mm`;
+  $('#timeSub').textContent = LEARN.pace && Math.abs(LEARN.pace - 1) > 0.03 ? `${base} · your Aries usually takes about ${fmtTime(st.time * LEARN.pace)}` : base;
   renderWifi();
 }
 
