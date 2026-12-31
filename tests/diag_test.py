@@ -262,6 +262,22 @@ class RealPrinterTests(unittest.TestCase):
         self.assertEqual(sum(e["kind"] == "stall" for e in self.mon.events), 1)
 
 
+class BedWarmupTests(unittest.TestCase):
+    def kinds(self, temps):
+        samples = [{"t": 1000.0 + 2 * i, "s": "BUILDING_FROM_SD", "n": 20.0, "nt": 0.0, "b": float(round(b)), "bt": 60.0} for i, b in enumerate(temps)]
+        return [f["kind"] for f in L.analyze(samples)["findings"]]
+
+    def test_no_alarm_at_any_point_of_a_slow_warmup(self):
+        warm = [min(60.0, 18 + 0.1 * 2 * i) for i in range(300)]  # 6 C a minute, then holding
+        for n in range(5, len(warm), 5):
+            self.assertNotIn("bed_never", self.kinds(warm[:n]), n)
+        crawl = [18 + 0.012 * 2 * i for i in range(1500)]  # slow but still climbing
+        self.assertNotIn("bed_never", self.kinds(crawl))
+
+    def test_plateau_below_target_is_flagged(self):
+        self.assertIn("bed_never", self.kinds([min(50.0, 18 + 0.2 * i) for i in range(300)]))
+
+
 class SessionTests(unittest.TestCase):
     def setUp(self):
         shutil.rmtree(TMP, ignore_errors=True)

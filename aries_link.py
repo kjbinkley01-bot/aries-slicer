@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 PRINTER_PORT = 8899
 CHUNK = 4096
 MAGIC = 0x5A5AA5A5
@@ -579,6 +579,18 @@ def _steady(samples, key, target_key, tol):
     return out
 
 
+def _still_warming(heated):
+    """True while the bed is on its way to its target. A slow climb is normal; only a plateau below target isn't."""
+    last = heated[-1]
+    if last["b"] >= last["bt"] - 2:
+        return True  # it has arrived
+    window = [s for s in heated if s["t"] >= last["t"] - 180]
+    if window[-1]["t"] - window[0]["t"] < 170:
+        return True  # too early to tell
+    third = max(1, len(window) // 3)  # averages, because the Aries reports whole degrees
+    return statistics.mean(s["b"] for s in window[-third:]) - statistics.mean(s["b"] for s in window[:third]) >= 1.0
+
+
 def finding(level, kind, title, detail, **evidence):
     return {"level": level, "kind": kind, "title": title, "detail": detail, "evidence": evidence}
 
@@ -654,7 +666,7 @@ def analyze(samples, idx=None, events=()):
     # Bed
     bed = [s for s in _steady(printing, "b", "bt", 2) if s.get("s") == "BUILDING_FROM_SD"]
     heated = [s for s in printing if (s.get("bt") or 0) > 0 and s.get("b") is not None]
-    if len(heated) >= 20 and len(bed) < 0.1 * len(heated):
+    if len(heated) >= 20 and len(bed) < 0.1 * len(heated) and not _still_warming(heated):
         peak = max(s["b"] for s in heated)
         out.append(finding("bad", "bed_never", "The bed never reached its target",
                            f"It peaked at {peak:.0f} °C against {heated[-1]['bt']:.0f} °C. Expect poor sticking and warping. "
