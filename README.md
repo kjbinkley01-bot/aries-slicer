@@ -74,7 +74,7 @@ Worked out from the Aries firmware (v1.1.3). Commands are text lines starting wi
 | `~M29` | Finish the upload |
 | `~M23 0:/user/<name>` | Start printing a file |
 | `~M24` / `~M25` / `~M26` | Resume / pause / cancel |
-| `~M114` | Head position |
+| `~M114` | Nozzle position, polled for the live view. Reads all zeros until the printer has homed |
 | `~M104` / `~M140` / `~M106` / `~M107` | Nozzle and bed targets, part fan (health tests) |
 | `~G28` / `~G90` / `~G1` / `~M18` | Home, absolute moves, motors off (leveling helper) |
 

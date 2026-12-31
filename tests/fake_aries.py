@@ -29,7 +29,7 @@ AMBIENT = 21.0
 
 STATE = {"status": "READY", "file": "", "done": 0.0, "total": 0, "est": 1.0, "nozzle": AMBIENT, "bed": AMBIENT - 0.5,
          "tn": 0.0, "tb": 0.0, "fan": 0.0, "fans": [], "x": 0.0, "y": 0.0, "z": 0.0, "homed": False, "motors": False,
-         "runout_done": False, "lines": [], "rows": 0, "integ_n": 0.0, "integ_b": 0.0}
+         "runout_done": False, "lines": [], "rows": 0, "path": [],  "integ_n": 0.0, "integ_b": 0.0}
 LOCK = threading.Lock()
 LOG = open(os.path.join(OUT, "log.txt"), "a")
 
@@ -107,6 +107,33 @@ def temps_line():
     return f"T0:{n:.0f} /{STATE['tn']:.0f} B:{STATE['bed'] + random.uniform(-0.2, 0.2):.0f}/{STATE['tb']:.0f}"
 
 
+def path_of(data):
+    """(byte, x, y, z) after every move the printer would run, starting from the bottom after homing."""
+    out, x, y, z, off = [(0, -90.0, -90.0, 200.0)], -90.0, -90.0, 200.0, 0
+    for line in data.split(b"\n"):
+        if b";" not in line and line[:2] in (b"G0", b"G1"):
+            for k, v in re.findall(rb"([XYZ])(-?[\d.]+)", line):
+                if k == b"X":
+                    x = float(v)
+                elif k == b"Y":
+                    y = float(v)
+                else:
+                    z = float(v)
+            out.append((off, x, y, z))
+        off += len(line) + 1
+    return out
+
+
+def where():
+    S = STATE
+    if S["status"] in ("BUILDING_FROM_SD", "PAUSED"):
+        i = max(0, bisect.bisect_right(S["path"], (S["done"], 999.0)) - 1)
+        return S["path"][i][1:]
+    if S["path"]:
+        return 94.9971, 94.9971, 216.6  # parked, bed at the bottom
+    return S["x"], S["y"], S["z"]
+
+
 def start_file(name):
     path = os.path.join(OUT, name)
     data = open(path, "rb").read()
@@ -127,7 +154,7 @@ def start_file(name):
         off += len(line) + 1
     # the print starts after heating; here we heat instantly to target so progress begins right away
     STATE.update(status="BUILDING_FROM_SD", file=name, done=0.0, total=len(data), est=est, tn=210.0, tb=60.0,
-                 nozzle=210.0, bed=60.0 if "cold-bed" not in FAULTS else 50.0, fans=fans, lines=lines, rows=total, runout_done=False, integ_n=0.0, integ_b=0.0)
+                 nozzle=210.0, bed=60.0 if "cold-bed" not in FAULTS else 50.0, fans=fans, lines=lines, rows=total, path=path_of(data), runout_done=False, integ_n=0.0, integ_b=0.0)
 
 
 def handle(c, addr):
@@ -168,7 +195,8 @@ def handle(c, addr):
                     pc = 0 if not n else bisect.bisect_right(S["lines"], S["done"]) * 100 // n
                     r += f"SD printing byte {pc}/100\r\nok\r\n"
                 elif code == "M114":
-                    r += f"X:{S['x']:.2f} Y:{S['y']:.2f} Z:{S['z']:.2f} A:0 B:0\r\nok\r\n"
+                    px, py, pz = where()
+                    r += f"X:{px:g} Y:{py:g} Z:{pz:g} A:0 B:0\r\nok\r\n"
                 elif code == "M104":
                     mm = re.search(r"S(\d+(?:\.\d+)?)", args)
                     S["tn"] = float(mm.group(1)) if mm else 0.0

@@ -53,12 +53,20 @@ const shot = (p, name) => p.screenshot({ path: path.join(out, name) });
   log('live:', await p.textContent('#lvTitle'), '|', (await p.textContent('#lvTiles')).replace(/\s+/g, ' ').slice(0, 140));
   log('follow row visible:', await p.isVisible('#followRow'), '| layer slider', await p.inputValue('#layerRange'));
   await shot(p, 'diag-live.png');
+  await p.click('#sheetClose'); await p.waitForSelector('#liveBar:not([hidden])', { timeout: 15000 });
+  await p.waitForTimeout(6000);
+  const nums = (await p.textContent('#liveNums')).replace(/\s+/g, ' '), note = await p.textContent('#liveNote'); log('live view:', nums, '|', note);
+  if (!/X-?[\d.]+ mm/.test(nums) || !/Bed gap0\.2\d mm/.test(nums) || !/Layer1 \/ 1/.test(nums)) fail('live view readouts are wrong');
+  await shot(p, 'diag-liveview.png');
+  await p.click('#printerBtn'); await p.click('#tabs [data-v="live"]');
   const hover = await p.$('#chNozzle svg .hit'); const box = await hover.boundingBox();
   await p.mouse.move(box.x + box.width * 0.7, box.y + 60); await p.waitForTimeout(200);
   log('tooltip:', (await p.textContent('#chNozzle .tip').catch(() => 'none')).replace(/\s+/g, ' '));
   await shot(p, 'diag-live-hover.png');
   await p.waitForFunction(() => /Finished/.test(document.querySelector('#lvTitle').textContent) || /Finished/.test(document.querySelector('#sheetPill').textContent), null, { timeout: 240000 });
   log('finished');
+  const kept = await p.evaluate(() => { const s = [{ s: 'BUILDING_FROM_SD', nt: 210 }, { s: 'READY', nt: 0, bt: 0 }]; return [chartSamples(s, true).length, chartSamples(s, false).length]; });
+  if (kept.join() !== '2,1') fail('live charts must keep drawing after a print ends');
 
   // History and upkeep
   await p.click('#tabs [data-v="history"]'); await p.waitForSelector('#histList [data-id]');

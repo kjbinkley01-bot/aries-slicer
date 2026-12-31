@@ -262,6 +262,56 @@ class RealPrinterTests(unittest.TestCase):
         h = L.load_json("history.json", [])[0]
         self.assertEqual((h["outcome"], h["progress"]), ("cancelled", 0.12))
 
+    def at(self, pc, x, y, z, **k):
+        self.t += 2
+        s = aries(pc, **k)
+        s.update(L.parse_position(f"CMD M114 Received.\r\nX:{x} Y:{y} Z:{z} A:0 B:0\r\nok"), t=self.t)
+        self.mon.record(s)
+        return s
+
+    def events(self):
+        return [e["kind"] for e in self.mon.events]
+
+    def test_position_replies(self):
+        self.assertEqual(L.parse_position("X:94.9971 Y:94.9971 Z:216.6 A:0 B:0"), {"x": 95.0, "y": 95.0, "z0": 216.6})
+        self.assertEqual(L.parse_position("X:0 Y:0 Z:0 A:0 B:0"), {})
+        self.assertEqual(L.parse_position("X:10 Y:10 Z:10 A:5 B:0"), {})
+        self.assertEqual(L.parse_position(""), {})
+
+    def test_height_gives_the_exact_layer(self):
+        self.mon.note_started("table.gcode")
+        i = next(i for i, L_ in enumerate(self.idx["layers"]) if L_[0] > self.idx["marks"][40])
+        layer = self.idx["layers"][i]
+        s = self.at(40, 5, 5, layer[2])
+        self.assertEqual((s["ly"], s["ap"]), (layer[1], 0))
+        s = self.at(40, 5, 5, self.idx["layers"][-1][2])  # a height that can't be right at 40%
+        self.assertEqual(s["ap"], 1)
+
+    def test_air_print_is_caught(self):
+        self.at(0, -90, -90, 5, n=100)
+        for i in range(6):
+            self.at(0, -90 + 15 * i, -96, 5)
+        self.assertEqual(self.events().count("air"), 1)
+
+    def test_normal_start_is_not_air(self):
+        for z in (200, 150, 80, 5):
+            self.at(0, -90, -90, z)
+        for i in range(6):
+            self.at(0, -90 + 15 * i, -96, 0.3)
+        for i in range(6):
+            self.at(20, -90 + 15 * i, 10, 5.2)
+        self.assertNotIn("air", self.events())
+
+    def test_stopped_head(self):
+        for _ in range(60):
+            self.at(0, -90, -90, 0.3, n=100)  # heating: standing still is fine
+        for i in range(5):
+            self.at(1, i, 0, 0.3)
+        self.assertNotIn("head_still", self.events())
+        for _ in range(60):
+            self.at(1, 4, 0, 0.3)
+        self.assertEqual(self.events().count("head_still"), 1)
+
     def test_slow_percent_is_not_a_stall(self):
         self.mon.note_started("table.gcode")
         for _ in range(140):

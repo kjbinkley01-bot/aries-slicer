@@ -110,6 +110,11 @@ textarea { width: 100%; min-height: 150px; resize: vertical; background: var(--p
 .scrub .step { width: 38px; min-height: 38px; padding: 0; font: 600 18px var(--font-mono); }
 .scrub .read { font: 13px var(--font-mono); white-space: nowrap; }
 .scrub .read b { font-size: 15px; }
+.live-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 2; background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.live-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px 12px; }
+.live-nums span { display: block; font-size: 12.5px; color: var(--muted); }
+.live-nums b { font: 600 16px/1.3 var(--font-mono); white-space: nowrap; }
+.live-bar p { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
 .drop { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; pointer-events: none; }
 .drop div { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--panel) 85%, transparent); border-radius: 14px; padding: 26px 34px; font: 600 18px var(--font-display); }
 .busy { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 2; background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-size: 13.5px; display: flex; align-items: center; gap: 10px; white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,0.12); }
@@ -289,6 +294,7 @@ pre.raw { margin: 0; background: var(--panel); border: 1px solid var(--line); bo
         <input type="range" id="layerRange" min="0" max="0" value="0" aria-label="Layer">
         <span class="read" id="layerRead"></span>
       </div>
+      <div class="live-bar" id="liveBar" hidden><div class="live-nums num" id="liveNums"></div><p id="liveNote" role="status"></p></div>
       <div class="drop" id="drop" hidden><div>Drop the STL to open it</div></div>
     </section>
 
@@ -545,7 +551,7 @@ $('#groups').addEventListener('change', (e) => {
     if (!isFinite(v)) { el.value = S[k]; return; }
     v = Math.min(+el.max, Math.max(+el.min, v)); el.value = v; S[k] = v;
   }
-  if (k === 'bedX' || k === 'bedY' || k === 'bedZ' || k === 'origin') { buildPlate(); placeModel(); }
+  if (k === 'bedX' || k === 'bedY' || k === 'bedZ' || k === 'origin') { buildPlate(); buildMachine(); placeModel(); }
   changed(false);
 });
 $('#infillRange').addEventListener('input', (e) => { S.infill = +e.target.value; $('#infillOut').textContent = S.infill + '%'; const f = $('#f-infill'); if (f) f.value = S.infill; });
@@ -670,7 +676,9 @@ const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.12; controls.screenSpacePanning = true;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x666055, 0.85));
 const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-120, -200, 320); scene.add(sun);
-const plateGroup = new THREE.Group(); scene.add(plateGroup);
+const bedGroup = new THREE.Group(); scene.add(bedGroup); // rides up and down in the live view
+const plateGroup = new THREE.Group(); bedGroup.add(plateGroup);
+let volBox = null;
 let modelMesh = null, pvMain = null, pvInner = null, pvRibbon = null, pvTravel = null, pvOff = null;
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#888';
 const col = (v) => new THREE.Color(css(v));
@@ -688,7 +696,7 @@ function buildPlate() {
     plateGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col(c) })));
   }
   const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, D, Hh)), new THREE.LineBasicMaterial({ color: col('--volume'), transparent: true, opacity: 0.45 }));
-  box.position.set(W / 2, D / 2, Hh / 2); plateGroup.add(box);
+  box.position.set(W / 2, D / 2, Hh / 2); plateGroup.add(box); volBox = box; box.visible = mode !== 'live';
   // origin marker with X+ and Y+ arrows
   const o = S.origin === 'center' ? [W / 2, D / 2] : [0, 0];
   const ax = new THREE.BufferGeometry(); ax.setAttribute('position', new THREE.Float32BufferAttribute([o[0], o[1], 0.1, o[0] + 18, o[1], 0.1, o[0], o[1], 0.1, o[0], o[1] + 18, 0.1], 3));
@@ -697,14 +705,21 @@ function buildPlate() {
   if (modelMesh) modelMesh.material.color = col('--model');
 }
 function updateModelMesh() {
-  if (modelMesh) { scene.remove(modelMesh); modelMesh.geometry.dispose(); modelMesh.material.dispose(); modelMesh = null; }
+  if (modelMesh) { bedGroup.remove(modelMesh); modelMesh.geometry.dispose(); modelMesh.material.dispose(); modelMesh = null; }
   if (!M.placed) return;
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(M.placed, 3)); g.computeVertexNormals();
   modelMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: M.fits ? col('--model') : col('--err'), roughness: 0.6, metalness: 0.05, transparent: true, opacity: 1 }));
-  scene.add(modelMesh);
+  bedGroup.add(modelMesh);
   applyMode();
 }
 function fitCamera(kind) {
+  if (mode === 'live') {
+    const W = S.bedX, D = S.bedY, t = new THREE.Vector3(W / 2, D / 2, kind === 'top' ? 0 : -105);
+    if (kind === 'top') camera.position.set(W / 2, D / 2 - 0.01, 460);
+    else if (kind === 'front') camera.position.set(W / 2, D / 2 - 700, 20);
+    else camera.position.set(W / 2 - 280, D / 2 - 640, 230);
+    controls.target.copy(t); controls.update(); needsRender = true; return;
+  }
   const W = S.bedX, D = S.bedY, h = Math.max(20, M.size[2] || 20);
   const target = new THREE.Vector3(W / 2, D / 2, Math.min(h / 2, 60));
   const big = Math.max(M.size[0] || 0, M.size[1] || 0, h);
@@ -718,15 +733,15 @@ function resize() { const r = view.getBoundingClientRect(); if (!r.width || !r.h
 const ro = new ResizeObserver(resize); ro.observe(view);
 let needsRender = true;
 controls.addEventListener('change', () => { needsRender = true; });
-(function loop() { requestAnimationFrame(loop); if (controls.update() || needsRender) { renderer.render(scene, camera); needsRender = false; } })();
+(function loop() { requestAnimationFrame(loop); const moved = liveStep(); if (controls.update() || moved || needsRender) { renderer.render(scene, camera); needsRender = false; } })();
 segFill($('#camSeg'), [['3d', '3D'], ['top', 'Top'], ['front', 'Front']], '', (v) => { fitCamera(v); needsRender = true; });
-const themeMo = new MutationObserver(() => { buildPlate(); if (out.preview) buildPreview(out.preview); needsRender = true; });
+const themeMo = new MutationObserver(() => { buildPlate(); buildMachine(); renderLiveView(); if (out.preview) buildPreview(out.preview); needsRender = true; });
 themeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { buildPlate(); if (out.preview) buildPreview(out.preview); needsRender = true; });
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { buildPlate(); buildMachine(); renderLiveView(); if (out.preview) buildPreview(out.preview); needsRender = true; });
 
 /* ---------- preview ---------- */
 const typeColors = () => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => col('--c' + i));
-function disposeObj(o) { if (!o) return; scene.remove(o); o.geometry.dispose(); o.material.dispose(); }
+function disposeObj(o) { if (!o) return; o.parent?.remove(o); o.geometry.dispose(); o.material.dispose(); }
 function buildPreview(pv) {
   [pvMain, pvInner, pvRibbon, pvTravel].forEach(disposeObj); pvMain = pvInner = pvRibbon = pvTravel = null;
   const C = typeColors().map((c) => [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]);
@@ -748,8 +763,8 @@ function buildPreview(pv) {
     a.off.push(ia * 2); b.off.push(ib * 2);
   }
   const lines = (T) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(T.colr, 3, true)); return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true })); };
-  pvMain = lines(a); scene.add(pvMain);
-  if (withInner && ni) { pvInner = lines(b); scene.add(pvInner); }
+  pvMain = lines(a); bedGroup.add(pvMain);
+  if (withInner && ni) { pvInner = lines(b); bedGroup.add(pvInner); }
   pvOff = { a: a.off, b: b.off, withInner };
   const r = $('#layerRange'); r.max = pv.length - 1;
   if (+r.value > pv.length - 1 || out.resetLayer) { r.value = pv.length - 1; out.resetLayer = false; }
@@ -776,13 +791,13 @@ function setLayer(n) {
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3));
   pvRibbon = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
-  scene.add(pvRibbon);
+  bedGroup.add(pvRibbon);
   if (L.trav.length) {
     const tp = new Float32Array((L.trav.length / 4) * 6);
     for (let k = 0; k < L.trav.length / 4; k++) tp.set([L.trav[k * 4], L.trav[k * 4 + 1], L.z + 0.05, L.trav[k * 4 + 2], L.trav[k * 4 + 3], L.z + 0.05], k * 6);
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3));
     pvTravel = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: col('--c7'), transparent: true, opacity: 0.55 }));
-    scene.add(pvTravel);
+    bedGroup.add(pvTravel);
   }
   const modelN = out.modelLayers || pv.length, raftN = pv.length - modelN;
   const label = n < raftN ? `Raft ${n + 1}/${raftN}` : `Layer <b>${n - raftN + 1}</b> / ${modelN}`;
@@ -790,14 +805,107 @@ function setLayer(n) {
   applyMode();
 }
 function applyMode() {
-  const pv = mode === 'preview' && out.preview && !out.stale;
-  if (modelMesh) { modelMesh.visible = !pv || !out.preview; modelMesh.material.opacity = 1; }
+  const live = mode === 'live';
+  const pv = live ? !!(out.preview && LIVE.match) : mode === 'preview' && out.preview && !out.stale;
+  if (modelMesh) { modelMesh.visible = !live && (!pv || !out.preview); modelMesh.material.opacity = 1; }
   for (const o of [pvMain, pvInner, pvRibbon, pvTravel]) if (o) o.visible = !!pv;
-  $('#scrub').hidden = !pv;
+  $('#scrub').hidden = !pv || live; $('#liveBar').hidden = !live; $('#dims').hidden = live;
+  if (volBox) volBox.visible = !live;
+  machine.visible = live; if (!live) bedGroup.position.z = 0;
   needsRender = true;
 }
-function pickMode(v) { mode = v; segFill($('#modeSeg'), [['model', 'Model'], ['preview', 'Preview']], mode, pickMode); applyMode(); }
-segFill($('#modeSeg'), [['model', 'Model'], ['preview', 'Preview']], mode, pickMode);
+function modeButtons(ready = LINK.on && !!LINK.ip) { segFill($('#modeSeg'), [['model', 'Model'], ['preview', 'Preview'], ...(ready ? [['live', 'Live']] : [])], mode, pickMode); }
+function pickMode(v) {
+  const was = mode; mode = v; modeButtons(); applyMode();
+  if (was === 'live' && v !== 'live' && out.preview) setLayer(+$('#layerRange').value);
+  if ((was === 'live') !== (v === 'live')) { fitCamera(); if (v === 'live') { LIVE.shown = null; renderLiveView(); teleTick(true); } }
+}
+
+/* ---------- live view: the bed rises and falls under a nozzle that stays at one height, like the real Aries ---------- */
+const FLOOR = -222; // the bed's lowest position reads about 217 mm below the nozzle
+const machine = new THREE.Group(); scene.add(machine); machine.visible = false;
+const head = new THREE.Group(), rail = new THREE.Group();
+let hotEnd = null;
+function buildMachine() {
+  for (const g of [head, rail, machine]) for (const o of [...g.children]) { g.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
+  const W = S.bedX, D = S.bedY, m = 18, metal = () => new THREE.MeshStandardMaterial({ color: col('--grid-major'), roughness: 0.5, metalness: 0.3 });
+  const bar = (w, d, h, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), metal()); b.position.set(x, y, z); return b; };
+  const top = 46, frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W + 2 * m, D + 2 * m, top - FLOOR)), new THREE.LineBasicMaterial({ color: col('--volume'), transparent: true, opacity: 0.6 }));
+  frame.position.set(W / 2, D / 2, (top + FLOOR) / 2);
+  machine.add(frame, bar(4, D + 2 * m, 4, -m, D / 2, 26), bar(4, D + 2 * m, 4, W + m, D / 2, 26), rail, head);
+  rail.add(bar(W + 2 * m, 4, 4, W / 2, 0, 26));
+  const block = new THREE.Mesh(new THREE.BoxGeometry(30, 26, 28), new THREE.MeshStandardMaterial({ color: col('--muted'), roughness: 0.7 })); block.position.z = 26;
+  const cone = new THREE.CylinderGeometry(5, 0.6, 12, 24); cone.rotateX(Math.PI / 2); cone.translate(0, 0, 6);
+  hotEnd = new THREE.Mesh(cone, new THREE.MeshStandardMaterial({ color: col('--muted'), roughness: 0.4 }));
+  head.add(block, hotEnd);
+}
+const LIVE = { auto: false, goal: null, shown: null, match: false, t: 0 };
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+/* Glide towards the last reading; returns true while something is still moving. */
+function liveStep() {
+  if (mode !== 'live' || !LIVE.goal) return false;
+  const now = performance.now(), dt = Math.min(0.1, (now - LIVE.t) / 1000); LIVE.t = now;
+  if (!LIVE.shown || calm.matches) { const same = LIVE.shown && LIVE.shown.every((v, i) => v === LIVE.goal[i]); if (same) return false; LIVE.shown = [...LIVE.goal]; }
+  else {
+    let far = 0; const k = 1 - Math.exp(-dt * 2.5);
+    LIVE.shown = LIVE.shown.map((v, i) => { const d = LIVE.goal[i] - v; far = Math.max(far, Math.abs(d)); return v + d * k; });
+    if (far === 0) return false;
+    if (far < 0.01) LIVE.shown = [...LIVE.goal];
+  }
+  const [x, y, z] = LIVE.shown;
+  head.position.set(x, y, 0); rail.position.y = y; bedGroup.position.z = -z;
+  return true;
+}
+/* Show only the part of the current layer that has been printed: near where the percentage says, at the line closest to the nozzle. */
+function trimLayer(st) {
+  const L = out.preview[st.ly], m = L?.typ.length; if (!m || !pvRibbon) return;
+  if (LIVE.bytes !== out.bytes) {
+    LIVE.bytes = out.bytes; LIVE.starts = [];
+    for (const f of new TextDecoder().decode(out.bytes).matchAll(/^;LAYER:/gm)) LIVE.starts.push(f.index);
+    LIVE.starts.push(out.bytes.length);
+  }
+  let k = m;
+  if (st.s !== 'BUILDING_COMPLETED') {
+    const b0 = LIVE.starts[st.ly], b1 = LIVE.starts[st.ly + 1], at = (b) => Math.round(Math.max(0, Math.min(1, (b - b0) / (b1 - b0))) * m), pct = out.bytes.length / 100;
+    k = at(st.d);
+    if (st.x != null) {
+      const half = S.origin === 'center', x = st.x + (half ? S.bedX / 2 : 0), y = st.y + (half ? S.bedY / 2 : 0);
+      let best = 2; // mm: further than this and the nozzle is travelling
+      for (let i = at(st.d - pct); i < at(st.d + pct); i++) {
+        const [ax, ay, bx, by] = L.seg.slice(i * 4, i * 4 + 4), vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy || 1)));
+        const d = Math.hypot(ax + vx * t - x, ay + vy * t - y);
+        if (d < best) { best = d; k = i + 1; }
+      }
+    }
+  }
+  pvRibbon.geometry.setDrawRange(0, k * 6);
+  pvMain.geometry.setDrawRange(0, st.ly > 0 ? pvOff.a[st.ly - 1] : 0); // finished layers only
+  if (pvInner) pvInner.geometry.setDrawRange(0, st.ly > 0 ? pvOff.b[st.ly - 1] : 0);
+  if (pvTravel) pvTravel.visible = false;
+}
+function renderLiveView() {
+  if (mode !== 'live') return;
+  const r = DIAG.tele, st = r?.status, err = r?.error, has = st && st.x != null;
+  const half = S.origin === 'center';
+  if (has) LIVE.goal = [st.x + (half ? S.bedX / 2 : 0), st.y + (half ? S.bedY / 2 : 0), Math.max(0, st.z0)];
+  else if (!LIVE.goal) LIVE.goal = [S.bedX / 2, S.bedY / 2, 100];
+  head.visible = rail.visible = !!has;
+  const match = !!(r?.session && isThisPrint(st));
+  if (match !== LIVE.match) { LIVE.match = match; applyMode(); }
+  if (match && st.ly != null) { if (+$('#layerRange').value !== st.ly) setLayer(st.ly); trimLayer(st); }
+  if (hotEnd && st) hotEnd.material.color = col('--muted').lerp(col('--err'), Math.max(0, Math.min(1, ((st.n ?? 20) - 40) / 160)));
+  const T = (v, g) => v == null ? '–' : `${Math.round(v)}${g ? ' / ' + Math.round(g) : ''} °C`, mm = (v) => has ? v.toFixed(1) + ' mm' : '–';
+  $('#liveNums').innerHTML = [['Nozzle', T(st?.n, st?.nt)], ['Bed', T(st?.b, st?.bt)], ['X', mm(st?.x)], ['Y', mm(st?.y)], ['Bed gap', has ? st.z0.toFixed(st.z0 < 10 ? 2 : 1) + ' mm' : '–'], ...(r?.session && st?.ly != null ? [['Layer', `${st.ap ? 'about ' : ''}${st.ly + 1} / ${st.ln}`]] : [])]
+    .map(([l, v]) => `<div><span>${l}</span><b>${esc(v)}</b></div>`).join('');
+  $('#liveNote').textContent = err ? 'The printer isn’t answering, so this is its last known position.'
+    : !st ? 'Connecting to the printer…'
+    : staleSince(st) ? `No new readings since ${fmtClock(st.t)}, so this may be out of date.`
+    : !has ? 'The Aries doesn’t know where its nozzle is until it has homed. It homes at the start of every print.'
+    : r.session && !match ? 'This file wasn’t sliced on this page just now, so only the bed and nozzle are shown.'
+    : `${STATE_TEXT[st.s] || st.s}. Readings arrive about every ${r.session || st.nt || st.bt ? 2 : 5} seconds; movement between them is smoothed.`;
+  needsRender = true;
+}
+buildMachine(); modeButtons(false);
 $('#layerRange').addEventListener('input', (e) => setLayer(+e.target.value));
 $('#layerDown').addEventListener('click', () => setLayer(+$('#layerRange').value - 1));
 $('#layerUp').addEventListener('click', () => setLayer(+$('#layerRange').value + 1));
@@ -968,6 +1076,7 @@ const STATE_TEXT = { READY: 'Ready', BUILDING_FROM_SD: 'Printing', BUILDING_COMP
 function pill(text, cls) { const p = $('#linkPill'); p.textContent = text; p.className = 'pill' + (cls ? ' ' + cls : ''); }
 function renderWifi() {
   $('#wifiOn').hidden = !LINK.on; $('#wifiOff').hidden = LINK.on;
+  modeButtons();
   if (!LINK.on) { pill('Needs Aries Link'); return; }
   const st = LINK.status, job = LINK.job;
   const printing = st && /BUILDING|PAUSED/.test(st.state || '') && st.state !== 'BUILDING_COMPLETED';
@@ -1041,7 +1150,7 @@ async function send(start) {
   LINK.armed = null;
   const name = `${safeName()}_${UI.material}_${S.layerHeight}mm`;
   try {
-    LINK.job = { state: 'queued', sent: 0, total: out.bytes.length }; renderWifi();
+    LINK.job = { state: 'queued', sent: 0, total: out.bytes.length }; renderWifi(); LIVE.auto = !!start;
     let job = await api(`/api/send?ip=${encodeURIComponent(LINK.ip)}&name=${encodeURIComponent(name)}&start=${start ? 1 : 0}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: out.bytes });
     LINK.job = job; renderWifi();
     while (/queued|connecting|uploading|starting/.test(job.state)) {
@@ -1177,17 +1286,18 @@ function legendHTML(samples) {
   const seen = new Set(samples.map((s) => s.ty ?? 8));
   return [0, 1, 2, 3, 4, 5, 6, 9, 8].filter((t) => seen.has(t)).map((t) => `<span><i style="background:${FEATURE(t).color}"></i>${esc(FEATURE(t).label)}</span>`).join('') + (samples.some((s) => s.fan > 0) ? '<span><i style="background:var(--c2);opacity:.55"></i>Part fan on</span>' : '');
 }
+/* A finished print's charts stop with the print. Live charts keep going, so cooling down shows too. */
+const chartSamples = (samples, live) => { const run = live ? samples : samples.filter((s) => s.s === 'BUILDING_FROM_SD' || s.s === 'PAUSED' || s.nt || s.bt); return run.length ? run : samples; };
 function drawPrintCharts(samples, ids) {
-  const run = samples.filter((s) => s.s === 'BUILDING_FROM_SD' || s.s === 'PAUSED' || s.nt || s.bt);
-  const use = run.length ? run : samples;
+  const use = chartSamples(samples, ids.live);
   const t0 = use.length ? use[0].t : 0, printing = use.some((s) => s.ly != null);
   tempChart($(ids.nozzle), use.map((s) => ({ t: s.t, v: s.n, g: s.nt, s })), { band: printing, fan: printing, t0, title: 'Nozzle temperature', empty: 'No readings yet. They appear while the page is open or a print is running.' });
   tempChart($(ids.bed), use.map((s) => ({ t: s.t, v: s.b, g: s.bt, s })), { t0, h: 120, title: 'Bed temperature', empty: 'No readings yet.' });
   if (ids.legend) $(ids.legend).innerHTML = printing ? legendHTML(use) : '';
 }
 function csvOf(samples) {
-  const cols = ['t', 's', 'n', 'nt', 'b', 'bt', 'd', 'T', 'ly', 'ty', 'fan', 'fl', 'est'];
-  return ['time,state,nozzle,nozzle_target,bed,bed_target,byte,total_bytes,layer,feature,fan,flow_mm3s,estimated_s', ...samples.map((s) => cols.map((c) => c === 't' ? new Date(s.t * 1000).toISOString() : c === 'ty' ? (s.ty != null ? FEATURE(s.ty).label : '') : (s[c] ?? '')).join(','))].join('\n');
+  const cols = ['t', 's', 'n', 'nt', 'b', 'bt', 'd', 'T', 'ly', 'ty', 'fan', 'fl', 'est', 'x', 'y', 'z0'];
+  return ['time,state,nozzle,nozzle_target,bed,bed_target,byte,total_bytes,layer,feature,fan,flow_mm3s,estimated_s,x,y,height', ...samples.map((s) => cols.map((c) => c === 't' ? new Date(s.t * 1000).toISOString() : c === 'ty' ? (s.ty != null ? FEATURE(s.ty).label : '') : (s[c] ?? '')).join(','))].join('\n');
 }
 
 /* ---- sheet chrome ---- */
@@ -1236,13 +1346,15 @@ async function teleTick(now) {
       DIAG.tele = r;
       handleEvents(r.events);
       follow(r.status, r.session);
+      if (LIVE.auto && r.session) { LIVE.auto = false; if (isThisPrint(r.status) && mode !== 'live') pickMode('live'); }
+      renderLiveView();
       if (DIAG.open) renderTab();
-    } catch (e) { DIAG.tele = Object.assign({}, DIAG.tele, { error: e.message }); if (DIAG.open) renderTab(); }
+    } catch (e) { DIAG.tele = Object.assign({}, DIAG.tele, { error: e.message }); if (DIAG.open) renderTab(); renderLiveView(); }
   }
   const printing = DIAG.tele?.session;
-  DIAG.teleT = setTimeout(teleTick, DIAG.open ? 2500 : printing ? 8000 : 20000);
+  DIAG.teleT = setTimeout(teleTick, DIAG.open || mode === 'live' ? 2000 : printing ? 8000 : 20000);
 }
-const NOTIFY_KINDS = { done: 'Print finished', self_pause: 'Printer paused itself', stall: 'Print not progressing', abnormal_temp: 'Temperature problem', cancelled: 'Print stopped' };
+const NOTIFY_KINDS = { done: 'Print finished', self_pause: 'Printer paused itself', stall: 'Print not progressing', head_still: 'Nozzle stopped moving', air: 'Printing above the bed', abnormal_temp: 'Temperature problem', cancelled: 'Print stopped' };
 function handleEvents(evs) {
   if (!evs || !evs.length) return;
   const top = evs[evs.length - 1].n;
@@ -1268,22 +1380,16 @@ $('#notifyBtn').addEventListener('click', async () => {
 });
 
 /* ---- follow the print in the 3D preview when the printing file is the one sliced here ---- */
-let posMarker = null;
+const isThisPrint = (st) => !!(st && out.bytes && out.preview && st.T === out.bytes.length);
 function follow(st, sess) {
-  const on = !!(st && sess && out.bytes && out.preview && st.T === out.bytes.length && $('#followChk').checked && st.ly != null);
-  $('#followRow').hidden = !(st && sess && out.bytes && st.T === out.bytes.length);
-  if (!on) { if (posMarker) { scene.remove(posMarker); posMarker = null; needsRender = true; } return; }
-  setLayer(Math.min(out.preview.length - 1, st.ly));
-  if (st.ap) { if (posMarker) { scene.remove(posMarker); posMarker = null; needsRender = true; } return; } // whole percents can't place the nozzle
-  const text = new TextDecoder().decode(out.bytes.subarray(Math.max(0, st.d - 600), st.d));
-  const mm = [...text.matchAll(/X(-?[\d.]+) Y(-?[\d.]+)/g)].pop();
-  if (!mm) return;
-  const ox = S.origin === 'center' ? S.bedX / 2 : 0, oy = S.origin === 'center' ? S.bedY / 2 : 0;
-  if (!posMarker) { posMarker = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshBasicMaterial({ color: col('--fg') })); scene.add(posMarker); }
-  posMarker.position.set(+mm[1] + ox, +mm[2] + oy, (out.preview[Math.min(out.preview.length - 1, st.ly)].z || 0) + 1);
-  needsRender = true;
+  const same = !!sess && isThisPrint(st);
+  $('#followRow').hidden = !same;
+  if (same && $('#followChk').checked && st.ly != null && mode === 'preview') setLayer(Math.min(out.preview.length - 1, st.ly));
 }
 $('#followChk').addEventListener('change', () => follow(DIAG.tele?.status, DIAG.tele?.session));
+
+const staleSince = (st) => nowS() - st.t > 45;
+const posTiles = (st) => st.x == null ? [] : [[`${st.x.toFixed(1)}, ${st.y.toFixed(1)}`, 'nozzle X, Y (mm)'], [`${st.z0.toFixed(st.z0 < 10 ? 2 : 1)} mm`, 'bed below nozzle']];
 
 /* ---- Live tab ---- */
 function renderLive() {
@@ -1296,19 +1402,20 @@ function renderLive() {
     const pace = LEARN.pace || sess.analysis?.metrics?.pace || 1;
     const left = sess.est_seconds && st.est != null ? Math.max(0, (sess.est_seconds - st.est) * pace) : null;
     $('#lvTitle').textContent = `${STATE_TEXT[st.s] || st.s}: ${sess.file || 'a file'}`;
-    $('#lvTiles').innerHTML = tilesHTML([[Math.round(prog * 100) + '%', 'done'], sess.layers ? [`${(st.ly ?? 0) + 1} / ${sess.layers.length}`, st.ap ? 'layer (about)' : 'layer'] : null, [fmtDur(elapsed), 'elapsed'], left != null ? [fmtDur(left), LEARN.pace ? 'left (learned speed)' : 'left (estimate)'] : null, [`${Math.round(st.n ?? 0)} / ${Math.round(st.nt ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} / ${Math.round(st.bt ?? 0)} °C`, 'bed']]);
+    $('#lvTiles').innerHTML = tilesHTML([[Math.round(prog * 100) + '%', 'done'], sess.layers ? [`${(st.ly ?? 0) + 1} / ${sess.layers.length}`, st.ap ? 'layer (about)' : 'layer'] : null, [fmtDur(elapsed), 'elapsed'], left != null ? [fmtDur(left), LEARN.pace ? 'left (learned speed)' : 'left (estimate)'] : null, [`${Math.round(st.n ?? 0)} / ${Math.round(st.nt ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} / ${Math.round(st.bt ?? 0)} °C`, 'bed'], ...posTiles(st)]);
     $('#lvProg').hidden = false; $('#lvProg i').style.width = (prog * 100).toFixed(1) + '%';
     $('#lvFinds').innerHTML = findsHTML(sess.analysis?.findings, 'Watching. Findings appear after a minute or two of printing.') + (sess.indexed ? '' : '<p class="hint">This file wasn’t sent from Aries Slice, so temperatures can’t be matched to layers and features.</p>');
   } else {
     $('#lvTitle').textContent = st ? `${STATE_TEXT[st.s] || st.s || 'Connected'}${r?.ambient ? ` · room about ${r.ambient} °C` : ''}` : r?.error ? 'Printer not reachable' : 'Connecting…';
-    $('#lvTiles').innerHTML = st ? tilesHTML([[`${Math.round(st.n ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} °C`, 'bed'], r?.ambient ? [`${r.ambient} °C`, 'room (from idle bed)'] : null]) : r?.error ? `<p class="hint">${esc(r.error)}</p>` : '';
+    $('#lvTiles').innerHTML = st ? tilesHTML([[`${Math.round(st.n ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} °C`, 'bed'], ...posTiles(st), r?.ambient ? [`${r.ambient} °C`, 'room (from idle bed)'] : null]) : r?.error ? `<p class="hint">${esc(r.error)}</p>` : '';
     $('#lvProg').hidden = true;
     const amb = r?.ambient;
     const tips = [];
     if (amb != null && amb < 16) tips.push({ level: 'warn', title: `The room is cold (about ${amb} °C)`, detail: 'Parts are more likely to warp and lift, ABS and PETG especially. Keep the printer out of drafts or put a box over it.' });
     $('#lvFinds').innerHTML = findsHTML(tips, 'Not printing. Findings from your last print are in History.');
   }
-  drawPrintCharts(samples, { nozzle: '#chNozzle', bed: '#chBed', legend: '#lgNozzle' });
+  if (st && staleSince(st)) $('#lvTitle').textContent = `No new readings since ${fmtClock(st.t)}`;
+  drawPrintCharts(samples, { nozzle: '#chNozzle', bed: '#chBed', legend: '#lgNozzle', live: true });
   const evs = (r?.events || []).slice(-12).reverse();
   $('#lvEvents').innerHTML = evs.length ? evs.map((e) => `<div><time>${fmtClock(e.t)}</time><span>${esc(e.msg)}</span></div>`).join('') : '<p class="hint">Nothing yet.</p>';
 }

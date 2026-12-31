@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 PRINTER_PORT = 8899
 CHUNK = 4096
 MAGIC = 0x5A5AA5A5
@@ -534,7 +534,7 @@ def percent_span(idx, pc):
     return b0, b1, max(0.0, t1 - t0)
 
 
-def where_near(idx, pc, active):
+def where_near(idx, pc, active, height=None):
     """Like where_in, for a printer that only reports whole percents.
 
     `active` is how long it has been printing since the percent last changed. The position inside the percent is
@@ -559,6 +559,14 @@ def where_near(idx, pc, active):
         out["ty"] = top if n >= 0.7 * sum(share.values()) else MIXED
     out["fl"] = round(flow / weight, 2) if weight else 0.0
     out.update(d=byte, T=idx["size"], ap=1)
+    if height is not None and pc < 100:
+        # The nozzle height gives the exact layer. Only trust it when that layer is where the percentage says.
+        lo, hi = idx["marks"][max(0, pc - 1)], idx["marks"][min(100, pc + 2)]
+        for i, L in enumerate(idx["layers"]):
+            end = idx["layers"][i + 1][0] if i + 1 < len(idx["layers"]) else idx["size"]
+            if abs(L[2] - height) < 0.03 and L[0] <= hi and end >= lo:
+                out.update(ly=L[1], z=L[2], ln=len(idx["layers"]), ap=0)
+                break
     return out
 
 
@@ -714,6 +722,9 @@ def analyze(samples, idx=None, events=()):
             out.append(finding("warn", "self_pause", "The printer paused by itself",
                                "Nobody pressed pause from Aries Slice. The Aries pauses itself when its filament sensor runs out; check the spool and the filament path.",
                                at=ev.get("t")))
+        elif ev.get("kind") in ("head_still", "air"):
+            out.append(finding("warn", ev["kind"], "The nozzle stopped moving" if ev["kind"] == "head_still" else "The print started above the bed",
+                               ev.get("msg", ""), at=ev.get("t")))
         elif ev.get("kind") == "stall":
             out.append(finding("warn", "stall", "Progress stopped for a while", ev.get("msg", ""), at=ev.get("t")))
     order = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
@@ -769,9 +780,9 @@ class Monitor:
                 with Printer(self.ip, timeout=4) as p:
                     if self.info is None:
                         self.info = parse_status(p.cmd("~M115"), "", "", "")
-                    temps, state, prog = p.cmd("~M105"), p.cmd("~M119"), p.cmd("~M27")
+                    temps, state, prog, pos = p.cmd("~M105"), p.cmd("~M119"), p.cmd("~M27"), p.cmd("~M114")
                 self.error = ""
-                self.record(sample_from(temps, state, prog))
+                self.record(sample_from(temps, state, prog, pos))
             except (PrinterError, OSError) as e:
                 if not self.error:
                     self.event("unreachable", "warn", str(e))
@@ -804,6 +815,7 @@ class Monitor:
             if self.session:
                 self.session["log"].append(s)
                 self.write_log(s)
+                self.watch_position(s, prev)
                 if st == "BUILDING_FROM_SD":
                     d = s.get("pc", s.get("d"))
                     self.session["last_frac"] = (s.get("d") or 0) / max(1, s.get("T") or 1)
@@ -839,7 +851,34 @@ class Monitor:
             if s["pc"] > 0 or hot:  # the first percent includes homing and heating
                 sess["active"] += min(10.0, max(0.0, s["t"] - prev["t"]))
         if idx and idx.get("marks"):
-            s.update(where_near(idx, s["pc"], sess["active"]))
+            s.update(where_near(idx, s["pc"], sess["active"], s.get("z0")))
+
+    def watch_position(self, s, prev):
+        """Two things only the position can show: a head that has stopped, and a first layer laid in mid-air."""
+        sess = self.session
+        if s.get("x") is None or not prev or prev.get("x") is None:
+            return
+        gone = max(abs(s["x"] - prev["x"]), abs(s["y"] - prev["y"]))
+        moved = gone > 0.02 or abs(s["z0"] - prev["z0"]) > 0.005
+        hot = (s.get("nt") or 0) >= 150 and (s.get("n") or 0) >= s["nt"] - 5
+        if s.get("s") != "BUILDING_FROM_SD" or not hot:
+            sess["still_since"], sess["air"] = None, 0
+            return
+        # A stopped head. Only after it has been seen moving while hot, so waiting for the heaters doesn't count.
+        if moved:
+            sess["still_since"], sess["still_told"] = s["t"], False
+        elif sess.get("still_since") and not sess.get("still_told") and s["t"] - sess["still_since"] > 60:
+            sess["still_told"] = True
+            self.event("head_still", "warn", "The nozzle hasn't moved for a minute while printing. Check the printer: it may be stuck, or waiting for someone.")
+        # The first plastic of a print belongs within a millimetre of the bed.
+        if s["z0"] < 0.8:
+            sess["reached_bed"] = True
+        if sess["from_start"] and not sess.get("reached_bed") and not sess.get("air_told"):
+            level = s["z0"] <= 15 and abs(s["z0"] - prev["z0"]) < 0.005
+            sess["air"] = sess.get("air", 0) + 1 if level and gone > 3 else 0
+            if sess["air"] >= 3:
+                sess["air_told"] = True
+                self.event("air", "warn", f"The nozzle is moving {s['z0']:.1f} mm above the bed and hasn't come down to it yet. If plastic is coming out, cancel the print.")
 
     def stall_after(self, s):
         """Seconds without progress that count as a stall. One percent of a long print can take many minutes."""
@@ -877,7 +916,7 @@ class Monitor:
             idx = None  # indexed by an older version, which can't place a percentage
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self.session = {"id": stamp, "file": name, "start": s["t"], "index": idx, "log": [], "last_d": s.get("pc", s.get("d")), "last_frac": 0.0,
-                        "pc": s.get("pc"), "active": 0.0,
+                        "pc": s.get("pc"), "active": 0.0, "from_start": not s.get("pc"),
                         "last_move": s["t"], "stalled": False, "log_path": os.path.join("logs", f"{stamp}_{safe_name(name)[:-6]}.jsonl"),
                         "ev0": len(self.events)}
         self.event("start", "info", f"Printing {name or 'a file'}.")
@@ -902,7 +941,7 @@ class Monitor:
             "outcome": outcome, "progress": round(frac, 3), "est_seconds": idx.get("est_seconds"),
             "grams": idx.get("grams"), "grams_used": round((idx.get("grams") or 0) * frac, 1) if idx.get("grams") else None,
             "pace": result["metrics"].get("pace"), "findings": result["findings"], "metrics": result["metrics"],
-            "events": [e for e in evs if e["kind"] in ("self_pause", "stall", "abnormal_temp")], "log": sess["log_path"],
+            "events": [e for e in evs if e["kind"] in ("self_pause", "stall", "abnormal_temp", "head_still", "air")], "log": sess["log_path"],
         }
         with STORE_LOCK:
             hist = load_json("history.json", [])
@@ -960,7 +999,20 @@ def monitor_for(ip):
         return m
 
 
-def sample_from(temps, state, prog):
+def parse_position(text):
+    """Nozzle X and Y and its height above the bed, or {} when the printer doesn't know."""
+    m = re.search(r"X:\s*(-?[\d.]+)\s*Y:\s*(-?[\d.]+)\s*Z:\s*(-?[\d.]+)(?:\s*A:\s*(-?[\d.]+))?", text)
+    if not m:
+        return {}
+    x, y, z = (round(float(v), 2) for v in m.groups()[:3])
+    if x == y == z == 0:
+        return {}  # not homed since it was switched on
+    if x == y == z == 10 and float(m.group(4) or 0) == 5:
+        return {}  # the placeholder it sends when its motion board didn't answer
+    return {"x": x, "y": y, "z0": z}
+
+
+def sample_from(temps, state, prog, pos=""):
     s = parse_temps(temps)
     m = re.search(r"MachineStatus:\s*([A-Z_]+)", state)
     s["s"] = m.group(1) if m else None
@@ -969,6 +1021,7 @@ def sample_from(temps, state, prog):
     m = re.search(r"byte\s+(\d+)\s*/\s*(\d+)", prog)
     if m:
         s["d"], s["T"] = int(m.group(1)), int(m.group(2))
+    s.update(parse_position(pos))
     if s.get("T") == 100:
         s["pc"] = s["d"]  # the Aries reports whole percents of the file's lines, as "byte 42/100"
     # The Aries keeps saying BUILDING_FROM_SD while paused (only MoveMode changes), and after finishing until
