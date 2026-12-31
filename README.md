@@ -69,7 +69,7 @@ Worked out from the Aries firmware (v1.1.3). Commands are text lines starting wi
 | `~M115` | Machine info |
 | `~M105` | Nozzle and bed temperatures |
 | `~M119` | Machine state and endstops. Firmware 1.1.3 never names the file. A paused print still says `BUILDING_FROM_SD` with `MoveMode: PAUSED`, and so does a finished one (at 100%) until its message is closed |
-| `~M27` | Progress as `byte N/100`: whole percent of the file's lines, comments included. Not bytes |
+| `~M27` | Progress as `byte N/100`: lines run so far as a whole percent of all lines. Lines containing a `;` are skipped and not counted, but are in the total, so it stops short of 100 |
 | `~M28 <size> 0:/user/<name>` | Start an upload |
 | `~M29` | Finish the upload |
 | `~M23 0:/user/<name>` | Start printing a file |

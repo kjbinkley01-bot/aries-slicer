@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 PRINTER_PORT = 8899
 CHUNK = 4096
 MAGIC = 0x5A5AA5A5
@@ -373,7 +373,7 @@ def gcode_index(data, name=""):
     if rows and not rows[-1]:
         rows.pop()  # a final newline doesn't start another line
     marks = [0] * 101  # byte where each whole percent of the file's lines begins; the Aries counts lines
-    pct = 0
+    pct = count = 0
 
     def close_seg():
         if segs and seg_time > 0:
@@ -386,11 +386,13 @@ def gcode_index(data, name=""):
         segs.append([at, layer, typ, fan, 0.0])
 
     open_seg(0)
-    for row, raw in enumerate(rows):
+    for raw in rows:
         line = raw.strip()
         start = off
         off += len(raw) + 1
-        while pct < 100 and (row + 1) * 100 >= (pct + 1) * len(rows):
+        # the Aries skips lines with a ; without counting them, but does include them in the total
+        count += b";" not in raw
+        while pct < 100 and count * 100 >= (pct + 1) * len(rows):
             pct += 1
             marks[pct] = start
         if not line:
@@ -473,8 +475,9 @@ def gcode_index(data, name=""):
         if L[3] is None:
             L[3] = total * (i + 1) / max(1, len(layers))
     segs = [s for i, s in enumerate(segs) if i + 1 >= len(segs) or segs[i + 1][0] > s[0]]
+    marks[pct + 1:] = [len(data)] * (100 - pct)
     marks[100] = len(data)
-    return {"name": name, "size": len(data), "layers": layers, "segs": segs, "marks": marks,
+    return {"name": name, "size": len(data), "layers": layers, "segs": segs, "marks": marks, "last": pct,
             "est_seconds": total, "grams": header.get("grams"), "filament_m": header.get("filament_m")}
 
 
@@ -781,6 +784,9 @@ class Monitor:
         s.setdefault("t", round(time.time(), 1))
         with self.lock:
             prev = self.status
+            idx = self.session and self.session["index"]
+            if idx and s.get("s") == "BUILDING_COMPLETED" and s.get("pc", 100) < idx.get("last", 0) - 1:
+                s["s"] = "BUILDING_FROM_SD"  # heaters off too early: this is a cancel in progress
             st = s.get("s")
             if st in ACTIVE and (self.session is None or (s.get("f") and s.get("f") != self.session["file"])):
                 if self.session:
@@ -970,7 +976,8 @@ def sample_from(temps, state, prog):
     if s["s"] == "BUILDING_FROM_SD":
         if re.search(r"MoveMode:\s*PAUSED", state):
             s["s"] = "PAUSED"
-        elif s.get("pc") == 100 or (s.get("pc") == 99 and s.get("nt") == 0 and s.get("bt") == 0):
+        elif s.get("pc") == 100 or (s.get("pc", 0) >= 50 and s.get("nt") == 0 and s.get("bt") == 0):
+            # it rarely reaches 100, because skipped lines aren't counted; the heaters going off is the better sign
             s["s"] = "BUILDING_COMPLETED"
     m = re.search(r"Layer:\s*(\d+)\s*/\s*(\d+)", prog)
     if m:

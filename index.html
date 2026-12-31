@@ -504,7 +504,8 @@ const SIMPLE = {
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const saved = store.get('aries-slice-v1') || {};
 const S = Object.assign({}, A.DEFAULTS, MATERIALS.PLA, saved.s || {});
-if (S.startGcode === A.OLD_START) S.startGcode = A.DEFAULTS.startGcode;
+if (A.OLD_START.includes(S.startGcode)) S.startGcode = A.DEFAULTS.startGcode;
+if (S.endGcode === A.OLD_END) S.endGcode = A.DEFAULTS.endGcode;
 const UI = Object.assign({ material: 'PLA', quality: 'standard' }, saved.ui || {});
 const M = { name: '', src: null, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], scale: 100, copies: 1, placed: null, size: [0, 0, 0], fits: true, sample: false, overhang: 0 };
 const out = { bytes: null, stats: null, preview: null, stale: true, ms: 0 };
@@ -533,7 +534,7 @@ function renderGroups() {
       ? `<div class="inp"><select id="${id}" data-k="${k}">${a.map(([v, l]) => `<option value="${esc(v)}" ${String(S[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`
       : `<div class="inp"><input id="${id}" data-k="${k}" type="number" inputmode="decimal" min="${a}" max="${b}" step="${step}" value="${esc(S[k])}">${unit ? `<span>${esc(unit)}</span>` : ''}</div>`;
     return `<div class="field"><label for="${id}">${esc(label)}</label>${ctl}</div>`;
-  }).join('')}${gi === GROUPS.length - 1 ? `<label class="lbl" for="f-start">Start G-code</label><textarea id="f-start" data-k="startGcode" spellcheck="false">${esc(S.startGcode)}</textarea><label class="lbl" for="f-end">End G-code</label><textarea id="f-end" data-k="endGcode" spellcheck="false" style="min-height:110px">${esc(S.endGcode)}</textarea><p class="hint">Placeholders: {bed}, {nozzle}, {left}, {right}, {front}, {back}, with + or − a number, such as {left+10}.</p>` : ''}</div></details>`).join('');
+  }).join('')}${gi === GROUPS.length - 1 ? `<label class="lbl" for="f-start">Start G-code</label><textarea id="f-start" data-k="startGcode" spellcheck="false">${esc(S.startGcode)}</textarea><label class="lbl" for="f-end">End G-code</label><textarea id="f-end" data-k="endGcode" spellcheck="false" style="min-height:110px">${esc(S.endGcode)}</textarea><p class="hint">Placeholders: {bed}, {nozzle}, {left}, {right}, {front}, {back}, with + or − a number, such as {left+10}. The Aries homes and heats up by itself first. Notes after a ; are left out of the file, because the Aries would skip the whole line.</p>` : ''}</div></details>`).join('');
 }
 $('#groups').addEventListener('change', (e) => {
   const el = e.target, k = el.dataset.k; if (!k) return;

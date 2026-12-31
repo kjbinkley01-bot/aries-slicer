@@ -46,4 +46,32 @@ for (const [name, tris] of Object.entries(tests)) {
     console.log('ok  ', name.padEnd(9), `${Date.now() - t0} ms, ${res.layers.length} layers, ${(g.stats.time / 60).toFixed(1)} min, ${g.stats.grams.toFixed(1)} g`);
   } catch (e) { failed++; console.log('FAIL', name.padEnd(9), e.message); }
 }
+
+/* Run the file the way the Aries does: it skips every line containing a ;, after homing and heating by itself. */
+function purge(text) {
+  let z = 200, e = 0, high = 0, purged = 0;
+  for (const ln of text.slice(0, text.indexOf(';LAYER:0')).split('\n')) {
+    if (ln.includes(';')) continue;
+    const Z = /Z(-?[\d.]+)/.exec(ln), E = /E(-?[\d.]+)/.exec(ln);
+    if (Z) z = +Z[1];
+    if (/^G92/.test(ln)) { if (E) e = +E[1]; continue; }
+    if (E) { if (+E[1] > e) { purged += +E[1] - e; high = Math.max(high, z); } e = +E[1]; }
+  }
+  return { high, purged };
+}
+{
+  const level = A.slice(A.levelTestMesh(), {});
+  const check = (name, ok, note) => { if (!ok) failed++; console.log(ok ? 'ok  ' : 'FAIL', name, note || ''); };
+  const text = A.toGcode(level, { name: 'level' }).text, p = purge(text);
+  check('purge line on the bed', p.purged > 10 && p.high <= 0.3, `${p.purged} mm at Z${p.high}`);
+  check('no command shares a line with a note', !text.split('\n').some((l) => /^\s*[^;\s].*;/.test(l)));
+  check('no second homing', !/^G28/m.test(text));
+  check('temperatures set once at the start', /^M104 S210$/m.test(text) && /^M140 S60$/m.test(text));
+  const own = A.toGcode(Object.assign({}, level, { settings: Object.assign({}, level.settings, { startGcode: 'G1 Z4 F600 ; mine\n; note\nM107' }) }), { name: 'x' }).text;
+  check('notes dropped from custom code', own.includes('\nG1 Z4 F600\n; note\nM107\n'));
+  for (const [i, old] of A.OLD_START.entries()) {
+    const raw = old.replace(/\{left\+(\d+)\}/g, (m, n) => -100 + +n).replace(/\{front\+([\d.]+)\}/g, (m, n) => -100 + +n);
+    check(`old start ${i + 1} is caught by this test`, purge(raw + '\n;LAYER:0').high === 5);
+  }
+}
 process.exit(failed ? 1 : 0);

@@ -29,7 +29,7 @@ AMBIENT = 21.0
 
 STATE = {"status": "READY", "file": "", "done": 0.0, "total": 0, "est": 1.0, "nozzle": AMBIENT, "bed": AMBIENT - 0.5,
          "tn": 0.0, "tb": 0.0, "fan": 0.0, "fans": [], "x": 0.0, "y": 0.0, "z": 0.0, "homed": False, "motors": False,
-         "runout_done": False, "lines": [], "integ_n": 0.0, "integ_b": 0.0}
+         "runout_done": False, "lines": [], "rows": 0, "integ_n": 0.0, "integ_b": 0.0}
 LOCK = threading.Lock()
 LOG = open(os.path.join(OUT, "log.txt"), "a")
 
@@ -112,18 +112,22 @@ def start_file(name):
     data = open(path, "rb").read()
     m = re.search(rb";TIME:(\d+)", data)
     est = float(m.group(1)) if m else 600.0
-    fans, off, lines = [], 0, []
+    fans, off, lines, total = [], 0, [], 0
     for line in data.split(b"\n"):
-        if line.startswith(b"M106"):
+        if b";" in line:
+            pass
+        elif line.startswith(b"M106"):
             mm = re.search(rb"S(\d+)", line)
             fans.append((off, int(mm.group(1)) / 255 if mm else 1.0))
         elif line.startswith(b"M107"):
             fans.append((off, 0.0))
-        lines.append(off)
+        if b";" not in line:  # skipped lines aren't counted, but they are in the total
+            lines.append(off)
+        total += 1
         off += len(line) + 1
     # the print starts after heating; here we heat instantly to target so progress begins right away
     STATE.update(status="BUILDING_FROM_SD", file=name, done=0.0, total=len(data), est=est, tn=210.0, tb=60.0,
-                 nozzle=210.0, bed=60.0 if "cold-bed" not in FAULTS else 50.0, fans=fans, lines=lines, runout_done=False, integ_n=0.0, integ_b=0.0)
+                 nozzle=210.0, bed=60.0 if "cold-bed" not in FAULTS else 50.0, fans=fans, lines=lines, rows=total, runout_done=False, integ_n=0.0, integ_b=0.0)
 
 
 def handle(c, addr):
@@ -160,8 +164,8 @@ def handle(c, addr):
                     r += f"Endstop: X-max:0 Y-max:0 Z-max:1\r\nMachineStatus: {'READY' if S['status'] == 'READY' else 'BUILDING_FROM_SD'}\r\nMoveMode: { {'READY': 'READY', 'PAUSED': 'PAUSED'}.get(S['status'], 'MOVING') }\r\nStatus: S:0 L:0 J:0 F:0\r\nok\r\n"
                 elif code == "M27":
                     # whole percents of the file's lines, exactly as firmware v1.1.3 does it
-                    n = len(S["lines"])
-                    pc = 0 if not n else 100 if S["done"] >= S["total"] else bisect.bisect_right(S["lines"], S["done"]) * 100 // n
+                    n = S["rows"]
+                    pc = 0 if not n else bisect.bisect_right(S["lines"], S["done"]) * 100 // n
                     r += f"SD printing byte {pc}/100\r\nok\r\n"
                 elif code == "M114":
                     r += f"X:{S['x']:.2f} Y:{S['y']:.2f} Z:{S['z']:.2f} A:0 B:0\r\nok\r\n"

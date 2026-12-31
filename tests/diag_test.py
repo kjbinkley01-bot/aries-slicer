@@ -210,24 +210,34 @@ class RealPrinterTests(unittest.TestCase):
         self.assertEqual(aries(99, nt=0, bt=0)["s"], "BUILDING_COMPLETED")
         self.assertEqual(aries(0, nt=0, bt=0)["s"], "BUILDING_FROM_SD")
 
-    def test_marks_follow_lines(self):
-        rows = self.data.split(b"\n")[:-1] if self.data.endswith(b"\n") else self.data.split(b"\n")
-        for pc in (1, 37, 80, 99):
-            done = self.data[:self.idx["marks"][pc]].count(b"\n") + 1
-            self.assertEqual(int(done * 100 / len(rows)), pc)
-            self.assertLess(int((done - 1) * 100 / len(rows)), pc)
+    def test_marks_follow_the_lines_it_counts(self):
+        rows = self.data.split(b"\n")[:-1]
+        for pc in (1, 37, 80, self.idx["last"]):
+            before = self.data[:self.idx["marks"][pc]].split(b"\n")[:-1]
+            n = sum(b";" not in r for r in before) + 1
+            self.assertEqual(n * 100 // len(rows), pc)
+            self.assertLess((n - 1) * 100 // len(rows), pc)
+        self.assertLess(self.idx["last"], 100)
+
+    def test_cancel_is_not_a_finish(self):
+        self.mon.note_started("table.gcode")
+        for pc in (60, 61, 62):
+            self.feed(pc)
+        self.feed(62, nt=0, bt=0)
+        self.feed(0, "READY", "READY", nt=0, bt=0)
+        self.assertEqual(L.load_json("history.json", [])[0]["outcome"], "cancelled")
 
     def test_whole_print(self):
         self.feed(0, "READY", "READY", nt=0, bt=0, n=20, b=20)
         self.mon.note_started("table.gcode")
-        for pc in range(0, 100):
+        for pc in range(0, self.idx["last"] + 1):
             for _ in range(3):
                 s = self.feed(pc)
             self.assertGreaterEqual(s["d"], self.idx["marks"][pc])
             self.assertLess(s["d"], self.idx["marks"][pc + 1])
         self.assertEqual(s["f"], "table.gcode")
-        self.feed(100, nt=0, bt=0)
-        self.feed(100, nt=0, bt=0)
+        self.feed(pc, nt=0, bt=0)
+        self.feed(pc, nt=0, bt=0)
         hist = L.load_json("history.json", [])
         self.assertEqual([(h["file"], h["outcome"], h["progress"]) for h in hist], [("table.gcode", "completed", 1.0)])
 
