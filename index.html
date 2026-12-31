@@ -46,7 +46,8 @@ a { color: var(--accent); }
 .rail button:hover { color: var(--fg); background: #303030; }
 .rail button.on { background: #ffffff; color: #111111; }
 /* ---------- top ---------- */
-.workarea { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+.workarea { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
+.workarea > .main { flex: 1; }
 .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; flex: 1 1 auto; }
 .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 6px 15px; border-radius: 99px; background: var(--panel); font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -70,8 +71,10 @@ h1 { margin: 0; font: 500 30px/1.15 var(--font-display); letter-spacing: -0.01em
 .top-actions .btn.primary { background: var(--accent-fill); }
 /* ---------- columns and cards ---------- */
 .main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 320px; gap: var(--gap); min-height: 0; }
-.main.live { grid-template-columns: minmax(0, 1fr) 320px; }
-.main.live .left { display: none; }
+.main.live { grid-template-columns: minmax(0, 1fr); }
+.main.live .left, .main.live .right, .app.live .top { display: none; }
+#lcActions:not(:has(button:not([hidden]))) { display: none; }
+#lcActions .btn { flex: 1; background: var(--panel-2); }
 .panel { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); border-radius: var(--R); }
 .block, .result { background: var(--panel); border-radius: var(--R); padding: 18px; display: flex; flex-direction: column; gap: 12px; flex: none; }
 h2 { margin: 0; font: 500 16px/1.2 var(--font-display); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -129,11 +132,15 @@ textarea { width: 100%; min-height: 150px; resize: vertical; background: var(--w
 .bar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width 0.15s; }
 /* ---------- live card ---------- */
 .live-card { position: absolute; left: 14px; top: 14px; width: 356px; max-height: calc(100% - 28px); overflow-y: auto; z-index: 2; background: color-mix(in srgb, #1e1e1e 94%, transparent); backdrop-filter: blur(10px); border-radius: 20px; padding: 16px; display: grid; gap: 10px; }
+.stage.narrow #view { min-height: 320px; }
+.stage.narrow { overflow-y: auto; }
 .stage.narrow .live-card { position: static; width: auto; max-height: none; margin: 0 12px; order: 2; flex: none; }
 .lc-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 2px 2px 4px; }
 .lc-ico { width: 46px; height: 46px; border-radius: 14px; background: var(--panel-2); display: grid; place-items: center; color: var(--accent); }
 .lc-ico svg { width: 24px; height: 24px; }
 .lc-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lc-title h2 { font-size: 17px; font-weight: 600; }
+.gauge .g-big { font: 600 19px var(--font-display); fill: var(--fg); }
 .lc-title b { font: 600 17px/1.2 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .lc-sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 .lc-box { background: var(--well); border-radius: var(--r); padding: 12px 14px; display: grid; gap: 9px; }
@@ -261,7 +268,7 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
 .chk input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #d8d8d4; transition: left 0.15s; }
 .chk input:checked { background: #2f6b3a; }
 .chk input:checked::after { left: 19px; background: var(--ok); }
-@media (max-width: 1180px) { .main { grid-template-columns: 270px minmax(0, 1fr) 290px; } .main.live { grid-template-columns: minmax(0, 1fr) 290px; } .sheet { width: min(760px, calc(100% - 108px)); } }
+@media (max-width: 1180px) { .main { grid-template-columns: 270px minmax(0, 1fr) 290px; } .sheet { width: min(760px, calc(100% - 108px)); } }
 @media (max-width: 900px) {
   body { overflow: auto; }
   .app { height: auto; min-height: 100%; display: flex; flex-direction: column; padding: 10px; }
@@ -373,6 +380,7 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
             <div class="gauge"><div class="gauge-head"><span>Bed</span><span class="pill" id="gBedTag"></span></div><div id="gBed"></div></div>
           </div>
           <div class="live-nums num" id="liveNums"></div>
+          <div class="row" id="lcActions"></div>
           <p class="lc-note" id="liveNoteBox"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.2"/></svg><span id="liveNote" role="status"></span></p>
         </div>
         <div class="stage-foot"><span>Drag to turn · Scroll to zoom</span><span id="stageNote"></span></div>
@@ -382,39 +390,31 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
 
     <aside class="panel right" aria-label="Result">
       <div class="result">
-        <div class="card-head"><span class="ch-ico"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/></svg></span><div><h2>Print time</h2><div class="time-sub" id="timeSub">Open an STL to slice it</div></div></div>
-        <div class="time num" id="timeOut">–</div>
-        <div class="stats3">
-          <div><b class="num" id="gOut">–</b><span>Filament</span></div>
-          <div><b class="num" id="mOut">–</b><span>Length</span></div>
-          <div><b class="num" id="costOut">–</b><span>Cost</span></div>
+        <div class="lc-head"><div class="lc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><div><div class="lc-title"><h2>Print estimate</h2><span class="pill" id="fitPill"></span></div><div class="lc-sub" id="timeSub">Open an STL to slice it</div></div></div>
+        <div class="lc-gauges">
+          <div class="gauge"><div class="gauge-head"><span>Time</span></div><div id="gTime"></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Filament</span><span class="pill" id="costOut"></span></div><div id="gFil"></div></div>
         </div>
-        <div class="split" id="splitBox" hidden>
-          <div class="stack" id="stack" aria-hidden="true"></div>
-          <div class="breakdown" id="breakdown"></div>
-        </div>
+        <div class="lc-box" id="splitBox" hidden><div class="breakdown" id="breakdown"></div></div>
         <button class="btn big" id="saveBtn" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg>Save G-code</button>
         <p class="hint" id="saveHint"></p>
+        <span hidden><span id="timeOut">–</span><span id="gOut">–</span><span id="mOut">–</span></span>
       </div>
       <div class="block" id="wifiBlock">
-        <h2>Print over Wi-Fi <span class="pill" id="linkPill">Needs Aries Link</span></h2>
+        <div class="lc-head"><div class="lc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0"/><circle cx="12" cy="19.5" r=".6" fill="currentColor"/></svg></div><div><div class="lc-title"><h2>Print over Wi-Fi</h2><span class="pill" id="linkPill">Needs Aries Link</span></div><div class="lc-sub">Voxelab Aries</div></div></div>
         <div class="wifi" id="wifiOn" hidden>
           <div class="ip-row">
             <div class="inp"><input id="ipIn" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Printer IP, e.g. 192.168.1.50" aria-label="Printer IP address"></div>
             <button class="btn" id="findBtn">Find</button>
           </div>
           <div class="found" id="foundList" hidden></div>
-          <div class="pstat" id="pstat" hidden>
-            <div class="fig"><b id="pNozzle">–</b><span>nozzle</span></div>
-            <div class="fig"><b id="pBed">–</b><span>bed</span></div>
-          </div>
-          <div id="jobBox" hidden><div class="ctl-head"><span class="lbl" id="jobText"></span><output class="num" id="jobPct"></output></div><div class="prog"><i id="jobBar"></i></div></div>
+          <div id="jobBox" class="lc-box" hidden><div class="lc-row"><b id="jobText"></b><b class="num" id="jobPct"></b></div><div class="prog"><i id="jobBar"></i></div></div>
           <button class="btn primary big" id="sendBtn" disabled>Send and print</button>
           <div class="row">
             <button class="btn" id="uploadBtn" disabled>Upload only</button>
-            <button class="btn" id="pauseBtn" hidden>Pause</button>
+            <span id="printCtl" style="display:contents"><button class="btn" id="pauseBtn" hidden>Pause</button>
             <button class="btn" id="resumeBtn" hidden>Resume</button>
-            <button class="btn" id="cancelBtn" hidden>Cancel print</button>
+            <button class="btn" id="cancelBtn" hidden>Cancel print</button></span>
           </div>
           <p class="hint" id="wifiHint"></p>
         </div>
@@ -428,7 +428,7 @@ pre.raw { margin: 0; background: var(--well); border-radius: var(--r); padding: 
         </div>
       </div>
       <div class="block">
-        <h2>Checks</h2>
+        <div class="lc-head"><div class="lc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div><div><div class="lc-title"><h2>Checks</h2></div><div class="lc-sub">Before you print</div></div></div>
         <div class="notes" id="notes"></div>
       </div>
       <div class="block" id="usbBlock">
@@ -814,14 +814,14 @@ function fitCamera(kind) {
   controls.target.copy(target); controls.update();
 }
 function resize() {
+  const narrow = $('#stage').getBoundingClientRect().width < 780; $('#stage').classList.toggle('narrow', narrow);
   const r = view.getBoundingClientRect(); if (!r.width || !r.height) return;
-  const narrow = r.width < 780; $('#stage').classList.toggle('narrow', narrow);
   renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height;
   // In the live view a card covers the left of the scene, so slide the picture out from under it.
   if (mode === 'live' && !narrow) camera.setViewOffset(r.width, r.height, -185, 0, r.width, r.height); else camera.clearViewOffset();
   camera.updateProjectionMatrix(); needsRender = true;
 }
-const ro = new ResizeObserver(resize); ro.observe(view);
+const ro = new ResizeObserver(resize); ro.observe(view); ro.observe($('#stage'));
 let needsRender = true;
 controls.addEventListener('change', () => { needsRender = true; });
 (function loop() { requestAnimationFrame(loop); const moved = liveStep(); if (controls.update() || moved || needsRender) { renderer.render(scene, camera); needsRender = false; } })();
@@ -909,7 +909,8 @@ function applyMode() {
 }
 function modeButtons(ready = LINK.on && !!LINK.ip) { segFill($('#modeSeg'), [['model', 'Model'], ['preview', 'Preview'], ...(ready ? [['live', 'Live']] : [])], mode, pickMode); }
 function pickMode(v) {
-  const was = mode; mode = v; modeButtons(); applyMode(); $('#mainGrid').classList.toggle('live', v === 'live'); resize();
+  const was = mode; mode = v; modeButtons(); applyMode(); $('#mainGrid').classList.toggle('live', v === 'live'); document.querySelector('.app').classList.toggle('live', v === 'live');
+  (v === 'live' ? $('#lcActions') : $('#uploadBtn').parentNode).appendChild($('#printCtl')); resize();
   if (was === 'live' && v !== 'live' && out.preview) setLayer(+$('#layerRange').value);
   if ((was === 'live') !== (v === 'live')) { fitCamera(); if (v === 'live') { LIVE.shown = null; renderLiveView(); teleTick(true); } }
 }
@@ -1043,6 +1044,22 @@ function fillGauge(v, target) {
 <g clip-path="url(#bedClip)">${v == null ? '' : wave(-7, '#7a5a26') + wave(0, '#f5a83a').replace('Q' + (cx - R / 2), 'Q' + (cx - R / 3))}</g>
 <text class="g-num" x="${cx}" y="${cy - 20}" text-anchor="middle">${v == null ? '–' : Math.round(v) + ' °C'}</text><text class="g-tick" x="${cx}" y="${cy - 6}" text-anchor="middle" style="font-size:9.5px">${target ? 'target ' + Math.round(target) + ' °C' : 'heater off'}</text></svg>`;
 }
+/* Ring split by where the time goes, with the total in the middle. */
+function ringGauge(parts, tot, label) {
+  const cx = 80, cy = 68, R = 50, C = 2 * Math.PI * R; let at = 0, o = '';
+  for (const r of parts) { const len = (r.t / tot) * C; o += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--c${r.i})" stroke-width="10" stroke-dasharray="${Math.max(0.5, len - 2.5).toFixed(1)} ${(C - Math.max(0.5, len - 2.5)).toFixed(1)}" stroke-dashoffset="${(-at).toFixed(1)}" transform="rotate(-90 ${cx} ${cy})"/>`; at += len; }
+  const [big, small] = label.includes(' h ') ? [label.replace(/ (\d+) min$/, ''), label.match(/(\d+ min)$/)?.[1] || ''] : [label, ''];
+  return `<svg viewBox="0 0 160 134" role="img" aria-label="Print time ${esc(label)}"><circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#2a2a2a" stroke-width="10"/>${o}<text class="g-big" x="${cx}" y="${cy + (small ? 0 : 6)}" text-anchor="middle">${esc(big)}</text>${small ? `<text class="g-tick" x="${cx}" y="${cy + 15}" text-anchor="middle" style="font-size:11px">${esc(small)}</text>` : ''}</svg>`;
+}
+/* Round well showing how much of the spool this print uses. */
+function spoolGauge(grams, metres, left) {
+  const cx = 80, cy = 68, R = 56, of = left || 1000, f = Math.max(0, Math.min(1, (parseFloat(grams) || 0) / of)), y = cy + R - 2 * R * (0.06 + 0.4 * f);
+  const wave = (dy, col, k) => `<path d="M${cx - R} ${y + dy}Q${cx - R / k} ${y + dy - 11} ${cx} ${y + dy}T${cx + R} ${y + dy}V${cy + R}H${cx - R}Z" fill="${col}"/>`;
+  return `<svg viewBox="0 0 160 134" role="img" aria-label="${esc(grams)} of filament"><defs><clipPath id="spoolClip"><circle cx="${cx}" cy="${cy}" r="${R - 3}"/></clipPath></defs>
+<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#3a3a3a" stroke-width="1.2" stroke-dasharray="1.5 3.5"/><circle cx="${cx}" cy="${cy}" r="${R - 3}" fill="#1f1f1f"/>
+<g clip-path="url(#spoolClip)">${wave(-7, '#7a5a26', 2)}${wave(0, '#f5a83a', 3)}</g>
+<text class="g-big" x="${cx}" y="${cy - 16}" text-anchor="middle">${esc(grams)}</text><text class="g-tick" x="${cx}" y="${cy}" text-anchor="middle" style="font-size:11px">${esc(metres)}</text></svg>`;
+}
 function renderLiveView() {
   if (mode !== 'live') return;
   const r = DIAG.tele, st = r?.status, err = r?.error, has = st && st.x != null;
@@ -1156,8 +1173,7 @@ function renderResult() {
   const tot = st.typeTime.reduce((a, b) => a + b, 0) || 1;
   const parts = TYPE_LABEL.map((n, i) => ({ n, i, t: st.typeTime[i] })).filter((r) => r.t > 0.5).sort((a, b) => b.t - a.t);
   const short = (t) => t < 45 ? 'under 1 min' : fmtTime(t), share = (r) => { const p = (r.t / tot) * 100; return p < 1 ? '<1%' : Math.round(p) + '%'; };
-  $('#splitBox').hidden = !parts.length;
-  $('#stack').innerHTML = parts.map((r) => `<i style="flex:${(r.t / tot).toFixed(4)};background:var(--c${r.i})"></i>`).join('');
+  $('#splitBox').hidden = !parts.length; out.parts = parts; out.tot = tot;
   $('#breakdown').innerHTML = parts.map((r) => `<div class="bd"><i style="background:var(--c${r.i})"></i><span>${esc(r.n)}</span><span class="v">${short(r.t * 1.12)}</span><span class="pc">${share(r)}</span></div>`).join('');
   $('#saveBtn').disabled = !M.fits;
   checks(); renderResultExtras();
@@ -1270,11 +1286,6 @@ function renderWifi() {
   else if (!st) pill('Connecting…', 'work');
   else if (st.busy) pill('Busy', 'work');
   else pill(STATE_TEXT[st.state] || st.state || 'Connected', printing ? 'work' : 'ok');
-  $('#pstat').hidden = !(st && st.nozzle != null);
-  if (st && st.nozzle != null) {
-    $('#pNozzle').textContent = `${Math.round(st.nozzle)}${st.nozzleTarget ? ' / ' + Math.round(st.nozzleTarget) : ''} °C`;
-    $('#pBed').textContent = `${Math.round(st.bed ?? 0)}${st.bedTarget ? ' / ' + Math.round(st.bedTarget) : ''} °C`;
-  }
   const jb = $('#jobBox');
   if (sending) {
     jb.hidden = false;
@@ -1499,10 +1510,9 @@ const CHIP_ICON = { printer: '<path d="M3 3h10v10H3zM3 6.5h10M6.5 6.5v2.5L8 10.5
 function renderChips() {
   const st = LINK.status, deg = (v, g) => v == null ? '–' : `${Math.round(v)}${g ? ' / ' + Math.round(g) : ''} °C`;
   const state = !LINK.on ? 'Aries Link not running' : !LINK.ip ? 'Not added yet' : LINK.err ? 'Not reachable' : !st ? 'Connecting…' : st.busy ? 'Busy' : STATE_TEXT[st.state] || st.state || 'Connected';
-  const items = [['printer', 'Printer', state], ['nozzle', 'Nozzle', deg(st?.nozzle, st?.nozzleTarget)], ['bed', 'Bed', deg(st?.bed, st?.bedTarget)], ['time', 'Print time', $('#timeOut').textContent], ['spool', 'Filament', $('#gOut').textContent]];
+  const items = [['printer', 'Printer', state], ['nozzle', 'Nozzle', deg(st?.nozzle, st?.nozzleTarget)], ['bed', 'Bed', deg(st?.bed, st?.bedTarget)]];
   $('#chips').innerHTML = items.map(([i, l, v]) => `<span class="chip"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CHIP_ICON[i]}</svg>${l}: <b>${esc(v)}</b></span>`).join('');
 }
-new MutationObserver(renderChips).observe($('#timeOut'), { childList: true, characterData: true, subtree: true });
 renderChips();
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && DIAG.open) closeSheet(); });
 window.addEventListener('resize', () => { if (DIAG.open) { setTopH(); renderTab(); } });
@@ -1823,7 +1833,10 @@ $('#probeBtn').addEventListener('click', async () => {
 function renderResultExtras() {
   const st = out.stats; if (!st) return;
   const base = `${UI.material} · ${st.layers} ${st.layers === 1 ? 'layer' : 'layers'} at ${S.layerHeight} mm`;
-  $('#timeSub').textContent = LEARN.pace && Math.abs(LEARN.pace - 1) > 0.03 ? `${base} · your Aries usually takes about ${fmtTime(st.time * LEARN.pace)}` : base;
+  const pace = LEARN.pace && Math.abs(LEARN.pace - 1) > 0.03 ? LEARN.pace : 1;
+  $('#gTime').innerHTML = ringGauge(out.parts || [], out.tot || 1, fmtTime(st.time * pace)); $('#gFil').innerHTML = spoolGauge($('#gOut').textContent, $('#mOut').textContent, LEARN.spool?.left);
+  const fp = $('#fitPill'); fp.textContent = M.fits ? 'Ready' : 'Too big'; fp.className = 'pill ' + (M.fits ? 'ok' : 'err');
+  $('#timeSub').textContent = LEARN.pace && Math.abs(LEARN.pace - 1) > 0.03 ? `${base} · timed to your Aries` : base;
   renderWifi();
 }
 

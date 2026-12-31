@@ -58,7 +58,7 @@ const shot = (p, name) => p.screenshot({ path: path.join(out, name) });
   const nums = (await p.textContent('#liveNums')).replace(/\s+/g, ' '), note = await p.textContent('#liveNote'); log('live view:', nums, '|', note);
   const card = (await p.textContent('#liveBar')).replace(/\s+/g, ' ');
   if (!/X-?[\d.]+ mm/.test(nums) || !/Bed gap0\.2\d mm/.test(nums) || !/Layer 1 of 1/.test(card) || !/210 °C/.test(card)) fail('live view readouts are wrong');
-  if (!(await p.textContent('#chips')).includes('Printer: Printing')) fail('top chips are wrong');
+  if (!(await p.isVisible('#pauseBtn')) || await p.isVisible('#wifiBlock')) fail('live view should carry the print controls and hide the side panel');
   await shot(p, 'diag-liveview.png');
   await p.click('#printerBtn'); await p.click('#tabs [data-v="live"]');
   const hover = await p.$('#chNozzle svg .hit'); const box = await hover.boundingBox();

@@ -23,8 +23,8 @@ const t0 = Date.now(); const log = (...a) => console.log(((Date.now() - t0) / 10
   await p.waitForFunction(() => document.querySelector('#findBtn').textContent === 'Find', null, { timeout: 60000 });
   log('find -> ip', await p.inputValue('#ipIn'), '| list:', (await p.textContent('#foundList')).trim().slice(0, 120));
   if (!(await p.inputValue('#ipIn'))) { await p.fill('#ipIn', '127.0.0.1'); await p.dispatchEvent('#ipIn', 'change'); }
-  await p.waitForFunction(() => !document.querySelector('#pstat').hidden, null, { timeout: 15000 });
-  log('status pill =', await p.textContent('#linkPill'), '| temps', await p.textContent('#pNozzle'), await p.textContent('#pBed'));
+  await p.waitForFunction(() => /Nozzle: \d+/.test(document.querySelector('#chips').textContent), null, { timeout: 15000 });
+  log('status pill =', await p.textContent('#linkPill'), '| chips', (await p.textContent('#chips')).replace(/\s+/g, ' '));
   await p.screenshot({ path: path.join(out, 'e2e-1-ready.png') });
   await p.check('#showPrinter'); await p.waitForTimeout(300); await p.screenshot({ path: path.join(out, 'e2e-1b-printer.png') }); await p.uncheck('#showPrinter');
   // Upload only
