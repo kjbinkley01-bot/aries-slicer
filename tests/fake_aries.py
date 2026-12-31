@@ -7,6 +7,7 @@ and simulates heaters, the part fan, motion and printing so Aries Link's diagnos
 the way a real printer with that problem would.
 """
 import argparse
+import bisect
 import os
 import random
 import re
@@ -28,7 +29,7 @@ AMBIENT = 21.0
 
 STATE = {"status": "READY", "file": "", "done": 0.0, "total": 0, "est": 1.0, "nozzle": AMBIENT, "bed": AMBIENT - 0.5,
          "tn": 0.0, "tb": 0.0, "fan": 0.0, "fans": [], "x": 0.0, "y": 0.0, "z": 0.0, "homed": False, "motors": False,
-         "runout_done": False, "integ_n": 0.0, "integ_b": 0.0}
+         "runout_done": False, "lines": [], "integ_n": 0.0, "integ_b": 0.0}
 LOCK = threading.Lock()
 LOG = open(os.path.join(OUT, "log.txt"), "a")
 
@@ -77,7 +78,8 @@ def tick():
                 if "runout" in FAULTS and not S["runout_done"] and S["done"] > 0.4 * S["total"]:
                     S["status"], S["runout_done"] = "PAUSED", True
                 if S["done"] >= S["total"]:
-                    S["status"], S["tn"], S["tb"], S["fan"] = "BUILDING_COMPLETED", 0.0, 0.0, 0.0
+                    # the real one keeps saying BUILDING_FROM_SD at 100% until its message is closed
+                    S["status"], S["tn"], S["tb"], S["fan"] = "FINISHED", 0.0, 0.0, 0.0
             steps = max(1, int(dt / 0.05))
             for _ in range(steps):
                 h = dt / steps
@@ -102,7 +104,7 @@ def temps_line():
     n = STATE["nozzle"] + random.uniform(-0.4, 0.4)
     if "thermistor" in FAULTS and STATE["tn"] > 0 and random.random() < 0.05:
         n -= 30
-    return f"T0:{n:.1f} /{STATE['tn']:.0f} B:{STATE['bed'] + random.uniform(-0.2, 0.2):.1f} /{STATE['tb']:.0f}"
+    return f"T0:{n:.0f} /{STATE['tn']:.0f} B:{STATE['bed'] + random.uniform(-0.2, 0.2):.0f}/{STATE['tb']:.0f}"
 
 
 def start_file(name):
@@ -110,17 +112,18 @@ def start_file(name):
     data = open(path, "rb").read()
     m = re.search(rb";TIME:(\d+)", data)
     est = float(m.group(1)) if m else 600.0
-    fans, off = [], 0
+    fans, off, lines = [], 0, []
     for line in data.split(b"\n"):
         if line.startswith(b"M106"):
             mm = re.search(rb"S(\d+)", line)
             fans.append((off, int(mm.group(1)) / 255 if mm else 1.0))
         elif line.startswith(b"M107"):
             fans.append((off, 0.0))
+        lines.append(off)
         off += len(line) + 1
     # the print starts after heating; here we heat instantly to target so progress begins right away
     STATE.update(status="BUILDING_FROM_SD", file=name, done=0.0, total=len(data), est=est, tn=210.0, tb=60.0,
-                 nozzle=210.0, bed=60.0 if "cold-bed" not in FAULTS else 50.0, fans=fans, runout_done=False, integ_n=0.0, integ_b=0.0)
+                 nozzle=210.0, bed=60.0 if "cold-bed" not in FAULTS else 50.0, fans=fans, lines=lines, runout_done=False, integ_n=0.0, integ_b=0.0)
 
 
 def handle(c, addr):
@@ -154,10 +157,12 @@ def handle(c, addr):
                 elif code == "M105":
                     r += temps_line() + "\r\nok\r\n"
                 elif code == "M119":
-                    r += f"Endstop: X-max:0 Y-max:0 Z-min:{1 if S['z'] <= 0 and S['homed'] else 0}\r\nMachineStatus: {S['status']}\r\nMoveMode: READY\r\nStatus: S:0 L:0 J:0 F:0\r\nLED: 1\r\nCurrentFile: {S['file']}\r\nok\r\n"
+                    r += f"Endstop: X-max:0 Y-max:0 Z-max:1\r\nMachineStatus: {'READY' if S['status'] == 'READY' else 'BUILDING_FROM_SD'}\r\nMoveMode: { {'READY': 'READY', 'PAUSED': 'PAUSED'}.get(S['status'], 'MOVING') }\r\nStatus: S:0 L:0 J:0 F:0\r\nok\r\n"
                 elif code == "M27":
-                    total = max(S["total"], 100)
-                    r += f"SD printing byte {int(S['done'])}/{total}\r\nLayer: {int(S['done'] * 50 // max(1, S['total']))}/50\r\nok\r\n"
+                    # whole percents of the file's lines, exactly as firmware v1.1.3 does it
+                    n = len(S["lines"])
+                    pc = 0 if not n else 100 if S["done"] >= S["total"] else bisect.bisect_right(S["lines"], S["done"]) * 100 // n
+                    r += f"SD printing byte {pc}/100\r\nok\r\n"
                 elif code == "M114":
                     r += f"X:{S['x']:.2f} Y:{S['y']:.2f} Z:{S['z']:.2f} A:0 B:0\r\nok\r\n"
                 elif code == "M104":

@@ -171,6 +171,97 @@ class HealthTestVerdicts(unittest.TestCase):
         self.assertEqual(L.judge_fan({"dip": 0.5})[0]["level"], "info")
 
 
+def aries(pc, status="BUILDING_FROM_SD", move="MOVING", nt=210, bt=60, n=None, b=None):
+    """Replies as the real Aries sends them (firmware 1.1.3)."""
+    return L.sample_from(f"CMD M105 Received.\r\nT0:{nt if n is None else n} /{nt} B:{bt if b is None else b}/{bt}\r\nok\r\n",
+                         f"CMD M119 Received.\r\nEndstop: X-max:0 Y-max:0 Z-max:1\r\nMachineStatus: {status}\r\nMoveMode: {move}\r\n"
+                         "Status: S:0 L:0 J:0 F:0\r\nok\r\n", f"CMD M27 Received.\r\nSD printing byte {pc}/100\r\nok\r\n")
+
+
+class RealPrinterTests(unittest.TestCase):
+    """The Aries reports whole percents of the file's lines, never names the file, and hides pauses in MoveMode."""
+    @classmethod
+    def setUpClass(cls):
+        cls.data = sliced_gcode()
+
+    def setUp(self):
+        shutil.rmtree(TMP, ignore_errors=True)
+        os.makedirs(TMP)
+        L.INDEXES.clear()
+        self.idx = L.remember_index("table.gcode", self.data)
+        self.mon = L.Monitor("127.0.0.1", start=False)
+        self.t = L.time.time()
+
+    def feed(self, *a, **k):
+        self.t += k.pop("dt", 2)
+        s = aries(*a, **k)
+        s["t"] = self.t
+        self.mon.record(s)
+        return s
+
+    def test_idle_reply(self):
+        s = L.sample_from("CMD M105 Received.\r\nT0:18 /0 B:18/0\r\nok", "MachineStatus: READY\r\nMoveMode: READY", "SD printing byte 0/100")
+        self.assertEqual((s["n"], s["nt"], s["b"], s["bt"], s["s"], s["pc"]), (18, 0, 18, 0, "READY", 0))
+
+    def test_states(self):
+        self.assertEqual(aries(40)["s"], "BUILDING_FROM_SD")
+        self.assertEqual(aries(40, move="PAUSED")["s"], "PAUSED")
+        self.assertEqual(aries(100)["s"], "BUILDING_COMPLETED")
+        self.assertEqual(aries(99, nt=0, bt=0)["s"], "BUILDING_COMPLETED")
+        self.assertEqual(aries(0, nt=0, bt=0)["s"], "BUILDING_FROM_SD")
+
+    def test_marks_follow_lines(self):
+        rows = self.data.split(b"\n")[:-1] if self.data.endswith(b"\n") else self.data.split(b"\n")
+        for pc in (1, 37, 80, 99):
+            done = self.data[:self.idx["marks"][pc]].count(b"\n") + 1
+            self.assertEqual(int(done * 100 / len(rows)), pc)
+            self.assertLess(int((done - 1) * 100 / len(rows)), pc)
+
+    def test_whole_print(self):
+        self.feed(0, "READY", "READY", nt=0, bt=0, n=20, b=20)
+        self.mon.note_started("table.gcode")
+        for pc in range(0, 100):
+            for _ in range(3):
+                s = self.feed(pc)
+            self.assertGreaterEqual(s["d"], self.idx["marks"][pc])
+            self.assertLess(s["d"], self.idx["marks"][pc + 1])
+        self.assertEqual(s["f"], "table.gcode")
+        self.feed(100, nt=0, bt=0)
+        self.feed(100, nt=0, bt=0)
+        hist = L.load_json("history.json", [])
+        self.assertEqual([(h["file"], h["outcome"], h["progress"]) for h in hist], [("table.gcode", "completed", 1.0)])
+
+    def test_started_at_the_printer_is_unnamed(self):
+        self.feed(0, "READY", "READY", nt=0, bt=0)
+        self.feed(0)
+        self.assertEqual(self.mon.session["file"], "")
+        self.assertIsNone(self.mon.session["index"])
+
+    def test_restarted_helper_remembers_the_file(self):
+        self.mon.note_started("table.gcode")
+        self.mon = L.Monitor("127.0.0.1", start=False)
+        self.feed(30)
+        self.assertEqual(self.mon.session["file"], "table.gcode")
+
+    def test_cancel_and_runout(self):
+        for pc in (10, 11, 12):
+            self.feed(pc)
+        self.feed(12, move="PAUSED")
+        self.assertTrue(any(e["kind"] == "self_pause" for e in self.mon.events))
+        self.feed(0, "READY", "READY", nt=0, bt=0)
+        h = L.load_json("history.json", [])[0]
+        self.assertEqual((h["outcome"], h["progress"]), ("cancelled", 0.12))
+
+    def test_slow_percent_is_not_a_stall(self):
+        self.mon.note_started("table.gcode")
+        for _ in range(140):
+            self.feed(50)
+        self.assertFalse(any(e["kind"] == "stall" for e in self.mon.events))
+        for _ in range(2000):
+            self.feed(50)
+        self.assertEqual(sum(e["kind"] == "stall" for e in self.mon.events), 1)
+
+
 class SessionTests(unittest.TestCase):
     def setUp(self):
         shutil.rmtree(TMP, ignore_errors=True)

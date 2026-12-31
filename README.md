@@ -68,8 +68,8 @@ Worked out from the Aries firmware (v1.1.3). Commands are text lines starting wi
 | `~M601 S1` / `~M602` | Take / release control |
 | `~M115` | Machine info |
 | `~M105` | Nozzle and bed temperatures |
-| `~M119` | Machine state, endstops, current file |
-| `~M27` | Progress (bytes and layer) |
+| `~M119` | Machine state and endstops. Firmware 1.1.3 never names the file. A paused print still says `BUILDING_FROM_SD` with `MoveMode: PAUSED`, and so does a finished one (at 100%) until its message is closed |
+| `~M27` | Progress as `byte N/100`: whole percent of the file's lines, comments included. Not bytes |
 | `~M28 <size> 0:/user/<name>` | Start an upload |
 | `~M29` | Finish the upload |
 | `~M23 0:/user/<name>` | Start printing a file |

@@ -166,7 +166,7 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14
 .card h3 { margin: 0; font: 600 15px var(--font-display); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; }
-.tile b { display: block; font: 600 20px/1.2 var(--font-mono); white-space: nowrap; }
+.tile b { display: block; font: 600 20px/1.2 var(--font-mono); overflow-wrap: anywhere; }
 .tile span { font-size: 12.5px; color: var(--muted); }
 .finds { display: grid; gap: 8px; }
 .find { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--r); padding: 9px 11px; font-size: 14px; }
@@ -989,7 +989,7 @@ function renderWifi() {
     $('#jobPct').textContent = Math.round(pct) + '%'; $('#jobBar').style.width = pct.toFixed(1) + '%';
   } else if (printing && st.percent != null) {
     jb.hidden = false;
-    $('#jobText').textContent = (paused ? 'Paused' : 'Printing') + (st.file ? ' ' + st.file : '') + (st.layer ? ` · layer ${st.layer}/${st.layers}` : '');
+    $('#jobText').textContent = (paused ? 'Paused' : 'Printing') + (st.file ? ' ' + st.file : '') + (st.layer ? ` · ${st.approx ? 'about ' : ''}layer ${st.layer}/${st.layers}` : '');
     $('#jobPct').textContent = Math.round(st.percent) + '%'; $('#jobBar').style.width = st.percent + '%';
   } else jb.hidden = true;
   const ready = !!(LINK.ip && out.bytes && !out.stale && M.fits && !sending);
@@ -1089,7 +1089,7 @@ $('#getLinkBtn').addEventListener('click', async () => {
 });
 
 /* ---------- Printer sheet: live monitor, health tests, leveling, upkeep, history ---------- */
-const FEATURE = (t) => (t >= 0 && t <= 6 ? { label: TYPE_LABEL[t], color: `var(--c${t})` } : { label: 'Start, end, travel', color: 'var(--c7)' });
+const FEATURE = (t) => (t >= 0 && t <= 6 ? { label: TYPE_LABEL[t], color: `var(--c${t})` } : t === 9 ? { label: 'Mixed features', color: 'var(--muted)' } : { label: 'Start, end, travel', color: 'var(--c7)' });
 const LEVEL_TAG = { bad: 'Problem', warn: 'Check', info: 'Note', ok: 'Good' };
 const DIAG = { open: false, tab: 'live', samples: [], sessId: null, since: 0, tele: null, seenEv: -1, teleT: 0, history: null, view: null, jobs: {}, homed: false, armed: null, armT: 0 };
 const nowS = () => Date.now() / 1000;
@@ -1173,7 +1173,7 @@ function tempChart(host, pts, opt = {}) {
 }
 function legendHTML(samples) {
   const seen = new Set(samples.map((s) => s.ty ?? 8));
-  return [0, 1, 2, 3, 4, 5, 6, 8].filter((t) => seen.has(t)).map((t) => `<span><i style="background:${FEATURE(t).color}"></i>${esc(FEATURE(t).label)}</span>`).join('') + (samples.some((s) => s.fan > 0) ? '<span><i style="background:var(--c2);opacity:.55"></i>Part fan on</span>' : '');
+  return [0, 1, 2, 3, 4, 5, 6, 9, 8].filter((t) => seen.has(t)).map((t) => `<span><i style="background:${FEATURE(t).color}"></i>${esc(FEATURE(t).label)}</span>`).join('') + (samples.some((s) => s.fan > 0) ? '<span><i style="background:var(--c2);opacity:.55"></i>Part fan on</span>' : '');
 }
 function drawPrintCharts(samples, ids) {
   const run = samples.filter((s) => s.s === 'BUILDING_FROM_SD' || s.s === 'PAUSED' || s.nt || s.bt);
@@ -1272,6 +1272,7 @@ function follow(st, sess) {
   $('#followRow').hidden = !(st && sess && out.bytes && st.T === out.bytes.length);
   if (!on) { if (posMarker) { scene.remove(posMarker); posMarker = null; needsRender = true; } return; }
   setLayer(Math.min(out.preview.length - 1, st.ly));
+  if (st.ap) { if (posMarker) { scene.remove(posMarker); posMarker = null; needsRender = true; } return; } // whole percents can't place the nozzle
   const text = new TextDecoder().decode(out.bytes.subarray(Math.max(0, st.d - 600), st.d));
   const mm = [...text.matchAll(/X(-?[\d.]+) Y(-?[\d.]+)/g)].pop();
   if (!mm) return;
@@ -1293,7 +1294,7 @@ function renderLive() {
     const pace = LEARN.pace || sess.analysis?.metrics?.pace || 1;
     const left = sess.est_seconds && st.est != null ? Math.max(0, (sess.est_seconds - st.est) * pace) : null;
     $('#lvTitle').textContent = `${STATE_TEXT[st.s] || st.s}: ${sess.file || 'a file'}`;
-    $('#lvTiles').innerHTML = tilesHTML([[Math.round(prog * 100) + '%', 'done'], sess.layers ? [`${(st.ly ?? 0) + 1} / ${sess.layers.length}`, 'layer'] : null, [fmtDur(elapsed), 'elapsed'], left != null ? [fmtDur(left), LEARN.pace ? 'left (learned speed)' : 'left (estimate)'] : null, [`${Math.round(st.n ?? 0)} / ${Math.round(st.nt ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} / ${Math.round(st.bt ?? 0)} °C`, 'bed']]);
+    $('#lvTiles').innerHTML = tilesHTML([[Math.round(prog * 100) + '%', 'done'], sess.layers ? [`${(st.ly ?? 0) + 1} / ${sess.layers.length}`, st.ap ? 'layer (about)' : 'layer'] : null, [fmtDur(elapsed), 'elapsed'], left != null ? [fmtDur(left), LEARN.pace ? 'left (learned speed)' : 'left (estimate)'] : null, [`${Math.round(st.n ?? 0)} / ${Math.round(st.nt ?? 0)} °C`, 'nozzle'], [`${Math.round(st.b ?? 0)} / ${Math.round(st.bt ?? 0)} °C`, 'bed']]);
     $('#lvProg').hidden = false; $('#lvProg i').style.width = (prog * 100).toFixed(1) + '%';
     $('#lvFinds').innerHTML = findsHTML(sess.analysis?.findings, 'Watching. Findings appear after a minute or two of printing.') + (sess.indexed ? '' : '<p class="hint">This file wasn’t sent from Aries Slice, so temperatures can’t be matched to layers and features.</p>');
   } else {

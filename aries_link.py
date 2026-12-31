@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PRINTER_PORT = 8899
 CHUNK = 4096
 MAGIC = 0x5A5AA5A5
@@ -154,14 +154,15 @@ class Printer:
         temps = self.cmd("~M105")
         state = self.cmd("~M119")
         prog = self.cmd("~M27")
-        return parse_status(info, temps, state, prog)
+        out = parse_status(info, temps, state, prog)
+        out["state"] = sample_from(temps, state, prog)["s"]
+        return out
 
     def temps(self):
         return parse_temps(self.cmd("~M105"))
 
     def state(self):
-        m = re.search(r"MachineStatus:\s*([A-Z_]+)", self.cmd("~M119"))
-        return m.group(1) if m else None
+        return sample_from(self.cmd("~M105"), self.cmd("~M119"), self.cmd("~M27"))["s"]
 
     def upload(self, name, data, on_progress=None):
         reply = self.cmd(f"~M28 {len(data)} 0:/user/{name}", timeout=10)
@@ -350,7 +351,8 @@ def save_json(name, obj):
 # G-code index: byte offset -> layer, feature, fan, flow, estimated time
 # ---------------------------------------------------------------------------
 TYPE_CODES = ["WALL-OUTER", "WALL-INNER", "SKIN", "FILL", "SUPPORT", "SUPPORT-INTERFACE", "SKIRT"]
-TYPE_LABELS = ["outer wall", "inner wall", "top/bottom", "infill", "support", "support roof", "skirt/brim/raft", "travel", "start/end"]
+TYPE_LABELS = ["outer wall", "inner wall", "top/bottom", "infill", "support", "support roof", "skirt/brim/raft", "travel", "start/end", "mixed features"]
+MIXED = 9
 MOVE_RE = re.compile(rb"([XYZEF])(-?\d+(?:\.\d+)?)")
 INDEXES = {}
 
@@ -367,6 +369,11 @@ def gcode_index(data, name=""):
     seg_vol = seg_time = 0.0
     off = 0
     relative_e = False
+    rows = data.split(b"\n")
+    if rows and not rows[-1]:
+        rows.pop()  # a final newline doesn't start another line
+    marks = [0] * 101  # byte where each whole percent of the file's lines begins; the Aries counts lines
+    pct = 0
 
     def close_seg():
         if segs and seg_time > 0:
@@ -379,10 +386,13 @@ def gcode_index(data, name=""):
         segs.append([at, layer, typ, fan, 0.0])
 
     open_seg(0)
-    for raw in data.split(b"\n"):
+    for row, raw in enumerate(rows):
         line = raw.strip()
         start = off
         off += len(raw) + 1
+        while pct < 100 and (row + 1) * 100 >= (pct + 1) * len(rows):
+            pct += 1
+            marks[pct] = start
         if not line:
             continue
         c = line[:1]
@@ -463,7 +473,8 @@ def gcode_index(data, name=""):
         if L[3] is None:
             L[3] = total * (i + 1) / max(1, len(layers))
     segs = [s for i, s in enumerate(segs) if i + 1 >= len(segs) or segs[i + 1][0] > s[0]]
-    return {"name": name, "size": len(data), "layers": layers, "segs": segs,
+    marks[100] = len(data)
+    return {"name": name, "size": len(data), "layers": layers, "segs": segs, "marks": marks,
             "est_seconds": total, "grams": header.get("grams"), "filament_m": header.get("filament_m")}
 
 
@@ -509,6 +520,42 @@ def where_in(idx, byte):
             out["est"] = round(t0 + (layers[j][3] - t0) * min(1, max(0, frac)), 1)
             out["z"] = layers[j][2]
             out["ln"] = len(layers)
+    return out
+
+
+def percent_span(idx, pc):
+    """The stretch of the file covered by one whole percent, as (first byte, end byte, estimated seconds)."""
+    pc = max(0, min(99, int(pc)))
+    b0, b1 = idx["marks"][pc], idx["marks"][pc + 1]
+    t0, t1 = where_in(idx, b0).get("est") or 0, where_in(idx, b1).get("est") or 0
+    return b0, b1, max(0.0, t1 - t0)
+
+
+def where_near(idx, pc, active):
+    """Like where_in, for a printer that only reports whole percents.
+
+    `active` is how long it has been printing since the percent last changed. The position inside the percent is
+    estimated from that. Features change many times within one percent, so flow is averaged over it, and the
+    feature is only named when it makes up most of it.
+    """
+    b0, b1, secs = percent_span(idx, pc)
+    byte = idx["size"] if pc >= 100 else int(b0 + (b1 - b0) * min(0.99, active / secs if secs > 0 else 0))
+    out = where_in(idx, byte)
+    segs = idx["segs"]
+    i = max(0, bisect.bisect_right([s[0] for s in segs], b0) - 1)
+    share, flow, weight = collections.Counter(), 0.0, 0
+    while i < len(segs) and segs[i][0] < b1:
+        end = segs[i + 1][0] if i + 1 < len(segs) else idx["size"]
+        n = max(0, min(b1, end) - max(b0, segs[i][0]))
+        share[segs[i][2]] += n
+        if segs[i][4] > 0:
+            flow, weight = flow + segs[i][4] * n, weight + n
+        i += 1
+    if share:
+        top, n = share.most_common(1)[0]
+        out["ty"] = top if n >= 0.7 * sum(share.values()) else MIXED
+    out["fl"] = round(flow / weight, 2) if weight else 0.0
+    out.update(d=byte, T=idx["size"], ap=1)
     return out
 
 
@@ -679,6 +726,7 @@ class Monitor:
         self.ambient = None
         self.commanded_pause = 0.0
         self.homed = False
+        self.started = None  # (file, time) of the last print this helper started: the Aries doesn't report names
         self.last_poll = 0.0
         self.thread = threading.Thread(target=self.loop, daemon=True)
         if start:
@@ -727,7 +775,7 @@ class Monitor:
                     self.finish(prev or s, "cancelled")
                 self.start_session(s)
             if self.session:
-                s.update(where_in(self.session.get("index"), s.get("d")))
+                self.locate(s, prev)
             self.samples.append(s)
             self.status = s
             if prev and prev.get("s") != st:
@@ -739,14 +787,17 @@ class Monitor:
                 self.session["log"].append(s)
                 self.write_log(s)
                 if st == "BUILDING_FROM_SD":
-                    d = s.get("d")
+                    d = s.get("pc", s.get("d"))
+                    self.session["last_frac"] = (s.get("d") or 0) / max(1, s.get("T") or 1)
                     if d != self.session["last_d"]:
                         self.session["last_d"], self.session["last_move"], self.session["stalled"] = d, s["t"], False
-                    elif s["t"] - self.session["last_move"] > 120 and not self.session["stalled"]:
+                    elif s["t"] - self.session["last_move"] > self.stall_after(s) and not self.session["stalled"]:
                         self.session["stalled"] = True
                         self.event("stall", "warn", f"No progress for {int(s['t'] - self.session['last_move'])} s while printing. The printer may be stuck or waiting.")
+                elif st == "PAUSED":
+                    self.session["last_move"] = s["t"]
                 if st not in ACTIVE:
-                    done = st == "BUILDING_COMPLETED" or (s.get("T") and (self.session["last_d"] or 0) >= 0.995 * s["T"])
+                    done = st == "BUILDING_COMPLETED" or self.session["last_frac"] >= 0.989
                     self.finish(s, "completed" if done else "cancelled")
             elif st == "READY" and not s.get("nt") and not s.get("bt") and s.get("n") is not None and s.get("b") is not None:
                 if s["n"] < 40 and s["b"] < 40 and abs(s["n"] - s["b"]) < 4:
@@ -756,11 +807,59 @@ class Monitor:
                 if v is not None and (v > (275 if key == "n" else 115) or v < -5):
                     self.event("abnormal_temp", "bad", f"The {label} reads {v:.0f} °C, which is outside the safe range.")
 
+    def locate(self, s, prev):
+        """Work out where in the file the print is, and add it to the sample."""
+        sess, idx = self.session, self.session["index"]
+        s["f"] = s.get("f") or sess["file"]
+        if "pc" not in s:
+            s.update(where_in(idx, s.get("d")))
+            return
+        if s["pc"] != sess["pc"]:
+            sess["pc"], sess["active"] = s["pc"], 0.0
+        elif prev and s.get("s") == "BUILDING_FROM_SD":
+            hot = (s.get("nt") or 0) > 0 and (s.get("n") or 0) >= s["nt"] - 3 and (s.get("b") or 0) >= (s.get("bt") or 0) - 2
+            if s["pc"] > 0 or hot:  # the first percent includes homing and heating
+                sess["active"] += min(10.0, max(0.0, s["t"] - prev["t"]))
+        if idx and idx.get("marks"):
+            s.update(where_near(idx, s["pc"], sess["active"]))
+
+    def stall_after(self, s):
+        """Seconds without progress that count as a stall. One percent of a long print can take many minutes."""
+        if "pc" not in s:
+            return 120
+        idx = self.session["index"]
+        wait = max(300.0, 3 * percent_span(idx, s["pc"])[2]) if idx and idx.get("marks") else 2700.0
+        return wait + (900 if s["pc"] == 0 else 0)
+
+    def started_name(self, s):
+        """The print this helper started, if that is what just began."""
+        last = self.started or load_json("started.json", {}).get(self.ip)
+        if not last:
+            return ""
+        name, at = last
+        if self.started and self.status:  # we were watching: it has to begin soon after we asked
+            return name if 0 <= s["t"] - at < 300 else ""
+        est = (find_index(name) or {}).get("est_seconds") or 0  # the helper was restarted during a print
+        return name if 0 <= s["t"] - at < 2 * est + 1800 else ""
+
+    def note_started(self, name):
+        self.started = (name, time.time())
+        with STORE_LOCK:
+            last = load_json("started.json", {})
+            last[self.ip] = self.started
+            try:
+                save_json("started.json", last)
+            except OSError:
+                pass
+
     def start_session(self, s):
-        name = s.get("f") or ""
+        name = s.get("f") or self.started_name(s)
         idx = find_index(name, s.get("T"))
+        if "pc" in s and idx and not idx.get("marks"):
+            idx = None  # indexed by an older version, which can't place a percentage
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        self.session = {"id": stamp, "file": name, "start": s["t"], "index": idx, "log": [], "last_d": s.get("d"),
+        self.session = {"id": stamp, "file": name, "start": s["t"], "index": idx, "log": [], "last_d": s.get("pc", s.get("d")), "last_frac": 0.0,
+                        "pc": s.get("pc"), "active": 0.0,
                         "last_move": s["t"], "stalled": False, "log_path": os.path.join("logs", f"{stamp}_{safe_name(name)[:-6]}.jsonl"),
                         "ev0": len(self.events)}
         self.event("start", "info", f"Printing {name or 'a file'}.")
@@ -779,7 +878,7 @@ class Monitor:
         evs = list(self.events)[sess["ev0"]:]
         result = analyze(sess["log"], sess["index"], evs)
         idx = sess["index"] or {}
-        frac = 1.0 if outcome == "completed" else min(1.0, (sess["last_d"] or 0) / max(1, (s.get("T") or idx.get("size") or 1)))
+        frac = 1.0 if outcome == "completed" else min(1.0, sess["last_frac"])
         entry = {
             "id": sess["id"], "file": sess["file"], "start": sess["start"], "end": s["t"], "seconds": round(s["t"] - sess["start"]),
             "outcome": outcome, "progress": round(frac, 3), "est_seconds": idx.get("est_seconds"),
@@ -852,6 +951,15 @@ def sample_from(temps, state, prog):
     m = re.search(r"byte\s+(\d+)\s*/\s*(\d+)", prog)
     if m:
         s["d"], s["T"] = int(m.group(1)), int(m.group(2))
+    if s.get("T") == 100:
+        s["pc"] = s["d"]  # the Aries reports whole percents of the file's lines, as "byte 42/100"
+    # The Aries keeps saying BUILDING_FROM_SD while paused (only MoveMode changes), and after finishing until
+    # someone closes the message on its screen.
+    if s["s"] == "BUILDING_FROM_SD":
+        if re.search(r"MoveMode:\s*PAUSED", state):
+            s["s"] = "PAUSED"
+        elif s.get("pc") == 100 or (s.get("pc") == 99 and s.get("nt") == 0 and s.get("bt") == 0):
+            s["s"] = "BUILDING_COMPLETED"
     m = re.search(r"Layer:\s*(\d+)\s*/\s*(\d+)", prog)
     if m:
         s["L"], s["LT"] = int(m.group(1)), int(m.group(2))
@@ -867,7 +975,8 @@ def status_from_sample(s, info, ip):
     if s.get("T"):
         st.update(done=s.get("d"), total=s["T"], percent=round(100.0 * (s.get("d") or 0) / s["T"], 1))
     if s.get("ly") is not None and s.get("ln"):
-        st.update(layer=s["ly"] + 1, layers=s["ln"])  # exact, from the file Aries Slice sent
+        st.update(layer=s["ly"] + 1, layers=s["ln"])  # from the file Aries Slice sent
+        st["approx"] = bool(s.get("ap"))
     elif s.get("LT"):
         st.update(layer=s.get("L"), layers=s["LT"])
     return st
@@ -1172,8 +1281,7 @@ def run_job(job_id, ip, name, data, start):
         with PRINTER_LOCK:
             job["state"] = "connecting"
             with Printer(ip, timeout=8) as p:
-                m = re.search(r"MachineStatus:\s*([A-Z_]+)", p.cmd("~M119"))
-                if m and m.group(1) in ("BUILDING_FROM_SD", "PAUSED"):
+                if p.state() in ACTIVE:
                     raise PrinterError("The Aries is in the middle of a print. Wait for it to finish or cancel it first.")
                 job["state"] = "uploading"
                 t0 = time.time()
@@ -1182,6 +1290,7 @@ def run_job(job_id, ip, name, data, start):
                 if start:
                     job["state"] = "starting"
                     p.start(name)
+                    monitor_for(ip).note_started(name)
                 job["log"] = [[c, r.strip()[:300]] for c, r in p.log]
         job["state"] = "printing" if start else "uploaded"
         if start:
