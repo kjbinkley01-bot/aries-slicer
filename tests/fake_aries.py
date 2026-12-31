@@ -22,6 +22,7 @@ ap.add_argument("out", nargs="?", default="/tmp/fake_aries")
 ap.add_argument("--speed", type=float, default=1.0)
 ap.add_argument("--fault", action="append", default=[])
 ap.add_argument("--port", type=int, default=8899)
+ap.add_argument("--drop-every", type=float, default=0, help="hang up on every connection after this many seconds, like flaky Wi-Fi")
 A = ap.parse_args()
 OUT, SPEED, FAULTS = A.out, A.speed, set(A.fault)
 os.makedirs(OUT, exist_ok=True)
@@ -159,6 +160,7 @@ def start_file(name):
 
 def handle(c, addr):
     f = b""
+    born = time.time()
     try:
         while True:
             while b"\n" not in f:
@@ -277,6 +279,9 @@ def handle(c, addr):
                 else:
                     r += "ok\r\n"
             c.sendall(r.encode())
+            if A.drop_every and time.time() - born > A.drop_every:
+                log("DROP")
+                return
     except Exception as e:
         log("ERROR", repr(e))
     finally:

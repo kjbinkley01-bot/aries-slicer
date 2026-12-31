@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 PRINTER_PORT = 8899
 CHUNK = 4096
 MAGIC = 0x5A5AA5A5
@@ -92,6 +92,7 @@ class Printer:
         except OSError as e:
             raise PrinterError(f"Could not reach the printer at {self.ip}:{PRINTER_PORT} ({e}). Check the IP on the printer's Info screen and that it is on the same Wi-Fi.")
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
         reply = self.cmd("~M601 S1")
         if "Control failed" in reply:
             self.close()
@@ -316,7 +317,44 @@ def scan():
 
 JOBS = {}
 JOBS_LOCK = threading.Lock()
-PRINTER_LOCK = threading.Lock()
+def fmt_span(sec):
+    sec = int(round(sec))
+    return f"{sec} s" if sec < 90 else f"{sec // 60} min"
+
+
+class PrinterLock:
+    """One user of the printer at a time.
+
+    During a print the monitor keeps its connection open between readings, the way VoxelMaker does, instead of
+    joining and leaving the printer's Wi-Fi module every two seconds. The printer gives control to one connection
+    at a time, so anyone else who takes the lock closes the kept connection first."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.kept = None
+
+    def acquire(self, blocking=True, timeout=-1, keep=False):
+        ok = self._lock.acquire(blocking, timeout)
+        if ok and not keep:
+            self.drop()
+        return ok
+
+    def drop(self):
+        p, self.kept = self.kept, None
+        if p:
+            p.__exit__()
+
+    def release(self):
+        self._lock.release()
+
+    def __enter__(self):
+        self.acquire()
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+PRINTER_LOCK = PrinterLock()
 
 
 # ---------------------------------------------------------------------------
@@ -747,6 +785,8 @@ class Monitor:
         self.interest = time.time()
         self.status = None
         self.error = ""
+        self.misses = 0
+        self.lost_at = 0
         self.info = None
         self.session = None
         self.ambient = None
@@ -771,24 +811,58 @@ class Monitor:
     def loop(self):
         while True:
             time.sleep(0.25)
+            if not self.wanted() and PRINTER_LOCK.kept and PRINTER_LOCK.acquire(blocking=False):
+                PRINTER_LOCK.release()  # nobody is watching: let go of the printer
             if not self.wanted() or time.time() - self.last_poll < self.interval():
                 continue
             self.last_poll = time.time()
-            if not PRINTER_LOCK.acquire(blocking=False):
+            if not PRINTER_LOCK.acquire(blocking=False, keep=True):
                 continue  # a job or test holds the printer and records its own samples
             try:
-                with Printer(self.ip, timeout=4) as p:
-                    if self.info is None:
-                        self.info = parse_status(p.cmd("~M115"), "", "", "")
-                    temps, state, prog, pos = p.cmd("~M105"), p.cmd("~M119"), p.cmd("~M27"), p.cmd("~M114")
-                self.error = ""
-                self.record(sample_from(temps, state, prog, pos))
+                self.record(sample_from(*self.read()))
+                if self.error:
+                    gone = time.time() - self.lost_at
+                    self.event("back", "ok", f"The printer answered again after {fmt_span(gone)}.")
+                self.error, self.misses = "", 0
             except (PrinterError, OSError) as e:
-                if not self.error:
+                self.misses += 1
+                if self.misses == 1:
+                    self.lost_at = time.time()
+                if self.misses >= 3 and not self.error:  # one missed reading is normal on this printer's Wi-Fi
                     self.event("unreachable", "warn", str(e))
-                self.error = str(e)
+                    self.error = str(e)
             finally:
                 PRINTER_LOCK.release()
+
+    def read(self):
+        """One round of readings. While printing or heating the connection stays open for the next round."""
+        hold = self.interval() < 5
+        for attempt in (0, 1):
+            p = PRINTER_LOCK.kept
+            if p and p.ip != self.ip:
+                PRINTER_LOCK.drop()
+                p = None
+            reused = p is not None
+            if p is None:
+                p = Printer(self.ip, timeout=4).__enter__()
+            try:
+                if self.info is None:
+                    self.info = parse_status(p.cmd("~M115"), "", "", "")
+                replies = p.cmd("~M105"), p.cmd("~M119"), p.cmd("~M27"), p.cmd("~M114")
+                if not all(r.strip() for r in replies):  # cut off part-way: a half reading is worse than none
+                    raise PrinterError(f"The printer at {self.ip} stopped answering.")
+            except (PrinterError, OSError):
+                PRINTER_LOCK.kept = None
+                p.close()
+                if reused and attempt == 0:
+                    continue  # the kept connection went quiet: open a new one straight away
+                raise
+            if hold:
+                PRINTER_LOCK.kept = p
+            else:
+                PRINTER_LOCK.kept = None
+                p.__exit__()
+            return replies
 
     def record(self, s):
         """Store one sample, annotate it from the print's index, and notice changes of state."""

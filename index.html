@@ -911,7 +911,7 @@ function modeButtons(ready = LINK.on && !!LINK.ip) { segFill($('#modeSeg'), [['m
 function pickMode(v) {
   const was = mode; mode = v; modeButtons(); applyMode(); $('#mainGrid').classList.toggle('live', v === 'live'); document.querySelector('.app').classList.toggle('live', v === 'live');
   (v === 'live' ? $('#lcActions') : $('#uploadBtn').parentNode).appendChild($('#printCtl')); resize();
-  if (was === 'live' && v !== 'live' && out.preview) setLayer(+$('#layerRange').value);
+  if (was === 'live' && v !== 'live') { SIM.on = false; if (SIM.line) SIM.line.visible = false; if (out.preview) setLayer(+$('#layerRange').value); }
   if ((was === 'live') !== (v === 'live')) { fitCamera(); if (v === 'live') { LIVE.shown = null; renderLiveView(); teleTick(true); } }
 }
 
@@ -980,13 +980,87 @@ $('#showPrinter').addEventListener('change', (e) => { const k = mode === 'live' 
 const LIVE = { auto: false, goal: null, shown: null, match: false, t: 0 };
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 /* Glide towards the last reading; returns true while something is still moving. */
+/* ---------- smooth playback: run the nozzle along the path this page sliced, and let each real reading correct its place and pace ---------- */
+const SIM = { on: false, ly: -1, t0: null, t1: null, t: 0, rate: 0.8, anchor: null, off: Infinity, seen: 0, miss: 0, line: null };
+function simBuild(ly) {
+  const L = out.preview[ly], m = L.typ.length, t0 = new Float32Array(m), t1 = new Float32Array(m);
+  const speed = (ty) => ly === 0 ? S.firstSpeed : [S.outerSpeed, S.innerSpeed, S.skinSpeed, S.infillSpeed, S.supportSpeed, S.supportSpeed * 0.8, S.firstSpeed * 1.5][ty] || S.infillSpeed;
+  const secs = (d, v) => d / v + Math.min(v / 600, Math.sqrt(d / 600)); // 600 mm/s²: a guess at the Aries, corrected by the readings
+  let t = 0;
+  for (let i = 0; i < m; i++) {
+    const ax = L.seg[i * 4], ay = L.seg[i * 4 + 1], bx = L.seg[i * 4 + 2], by = L.seg[i * 4 + 3];
+    if (i) { const hop = Math.hypot(ax - L.seg[i * 4 - 2], ay - L.seg[i * 4 - 1]); if (hop > 0.01) t += secs(hop, S.travelSpeed) + (hop > S.retractMin ? 2 * S.retract / S.retractSpeed : 0); }
+    t0[i] = t; t += secs(Math.hypot(bx - ax, by - ay), speed(L.typ[i])); t1[i] = t;
+  }
+  Object.assign(SIM, { ly, t0, t1, t: 0, anchor: null });
+}
+/* Where the nozzle is t seconds into the layer: [x, y, segments finished, how far along the current one or -1 while travelling]. */
+function simAt(t) {
+  const L = out.preview[SIM.ly], m = SIM.t1.length; let lo = 0, hi = m - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (SIM.t1[mid] < t) lo = mid + 1; else hi = mid; }
+  const i = lo, q = L.seg, ax = q[i * 4], ay = q[i * 4 + 1], bx = q[i * 4 + 2], by = q[i * 4 + 3];
+  if (t < SIM.t0[i]) { // on the way to this line
+    const px = i ? q[i * 4 - 2] : ax, py = i ? q[i * 4 - 1] : ay, from = i ? SIM.t1[i - 1] : 0, u = (t - from) / (SIM.t0[i] - from || 1);
+    return [px + (ax - px) * u, py + (ay - py) * u, i, -1];
+  }
+  const u = Math.max(0, Math.min(1, (t - SIM.t0[i]) / (SIM.t1[i] - SIM.t0[i] || 1)));
+  return [ax + (bx - ax) * u, ay + (by - ay) * u, i, u];
+}
+/* A new reading: find where on the path the real nozzle is, then steer the playback there. */
+function simSync(st) {
+  const ok = LIVE.match && !calm.matches && st.s === 'BUILDING_FROM_SD' && st.ly != null && st.x != null && out.preview?.[st.ly]?.typ.length;
+  if (!ok) { SIM.on = false; if (SIM.line) SIM.line.visible = false; return; }
+  if (st.t === SIM.seen) return; SIM.seen = st.t;
+  SIM.off = Math.min(SIM.off, nowS() - st.t); // the helper's clock against this page's
+  const fresh = st.ly !== SIM.ly || !SIM.t1; if (fresh) simBuild(st.ly);
+  const L = out.preview[st.ly], m = L.typ.length, half = S.origin === 'center', x = st.x + (half ? S.bedX / 2 : 0), y = st.y + (half ? S.bedY / 2 : 0);
+  const near = (from, to, limit) => { let best = null;
+    for (let i = Math.max(0, from); i < Math.min(m, to); i++) {
+      const ax = L.seg[i * 4], ay = L.seg[i * 4 + 1], vx = L.seg[i * 4 + 2] - ax, vy = L.seg[i * 4 + 3] - ay, u = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy || 1)));
+      const d = Math.hypot(ax + vx * u - x, ay + vy * u - y); if (d < limit && (!best || d < best.d - 0.05)) best = { d, t: SIM.t0[i] + u * (SIM.t1[i] - SIM.t0[i]) };
+    } return best; };
+  let hit = null;
+  if (SIM.on && !fresh) { // look around where the playback already is first, so a crossing line elsewhere can't fool it
+    const expect = SIM.anchor ? SIM.anchor.t + (st.t - SIM.anchor.w) * SIM.rate : SIM.t, idx = (t) => simAt(Math.max(0, Math.min(SIM.t1[m - 1], t)))[2];
+    hit = near(idx(expect - 10), idx(expect + 14) + 1, 1.2);
+  }
+  if (!hit && SIM.on && !fresh && ++SIM.miss < 4) return; // probably travelling: keep playing
+  hit = hit || near(0, m, 1.5); // lost, or just starting: search the whole layer
+  if (!hit) return;
+  SIM.miss = 0;
+  const a = SIM.anchor;
+  if (a && !fresh && hit.t > a.t && st.t > a.w) { const r = (hit.t - a.t) / (st.t - a.w); if (r > 0.15 && r < 1.6) SIM.rate += (r - SIM.rate) * 0.35; }
+  SIM.anchor = { t: hit.t, w: st.t };
+  if (!SIM.on || fresh || Math.abs(hit.t - SIM.t) > 12) SIM.t = hit.t;
+  SIM.on = true;
+}
+function simStep(dt) {
+  const a = SIM.anchor, age = nowS() - SIM.off - a.w;
+  if (age > 20) { SIM.on = false; if (SIM.line) SIM.line.visible = false; return null; } // readings stopped: don't keep guessing
+  const err = a.t + age * SIM.rate - SIM.t;
+  SIM.t = Math.min(SIM.t1[SIM.t1.length - 1], SIM.t + dt * SIM.rate * (1 + Math.max(-0.8, Math.min(1.2, err / 1.2))));
+  const p = simAt(SIM.t), L = out.preview[SIM.ly];
+  if (pvRibbon && pvRibbon.visible) {
+    pvRibbon.geometry.setDrawRange(0, p[2] * 6);
+    if (!SIM.line) { SIM.line = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()); bedGroup.add(SIM.line); }
+    SIM.line.visible = p[3] > 0;
+    if (p[3] > 0) { // the part of the current line that is already down
+      const i = p[2], ax = L.seg[i * 4], ay = L.seg[i * 4 + 1], len = Math.hypot(p[0] - ax, p[1] - ay);
+      SIM.line.material.color = col('--c' + L.typ[i]); SIM.line.scale.set(len || 0.01, L.wid[i], L.h * 0.9);
+      SIM.line.position.set((ax + p[0]) / 2, (ay + p[1]) / 2, L.z - L.h / 2); SIM.line.rotation.z = Math.atan2(p[1] - ay, p[0] - ax);
+    }
+  }
+  return p;
+}
+window.liveProbe = () => ({ x: head.position.x, y: head.position.y, on: SIM.on, rate: SIM.rate, st: DIAG.tele?.status || {} }); // for the browser tests
 function liveStep() {
   if (mode !== 'live' || !LIVE.goal) return false;
   const now = performance.now(), dt = Math.min(0.1, (now - LIVE.t) / 1000); LIVE.t = now;
   if (!LIVE.shown || calm.matches) { const same = LIVE.shown && LIVE.shown.every((v, i) => v === LIVE.goal[i]); if (same) return false; LIVE.shown = [...LIVE.goal]; }
   else {
     let far = 0; const k = 1 - Math.exp(-dt * 2.5);
-    LIVE.shown = LIVE.shown.map((v, i) => { const d = LIVE.goal[i] - v; far = Math.max(far, Math.abs(d)); return v + d * k; });
+    const p = SIM.on && SIM.anchor ? simStep(dt) : null;
+    LIVE.shown = LIVE.shown.map((v, i) => { if (p && i < 2) { far = 1; return v + (p[i] - v) * Math.min(1, dt * 12); } const d = LIVE.goal[i] - v; far = Math.max(far, Math.abs(d)); return v + d * k; });
     if (far === 0) return false;
     if (far < 0.01) LIVE.shown = [...LIVE.goal];
   }
@@ -1016,7 +1090,7 @@ function trimLayer(st) {
       }
     }
   }
-  pvRibbon.geometry.setDrawRange(0, k * 6);
+  if (!SIM.on || SIM.ly !== st.ly) pvRibbon.geometry.setDrawRange(0, k * 6);
   pvMain.geometry.setDrawRange(0, st.ly > 0 ? pvOff.a[st.ly - 1] : 0); // finished layers only
   if (pvInner) pvInner.geometry.setDrawRange(0, st.ly > 0 ? pvOff.b[st.ly - 1] : 0);
   if (pvTravel) pvTravel.visible = false;
@@ -1070,6 +1144,7 @@ function renderLiveView() {
   const match = !!(r?.session && isThisPrint(st));
   if (match !== LIVE.match) { LIVE.match = match; applyMode(); }
   if (match && st.ly != null) { if (+$('#layerRange').value !== st.ly) setLayer(st.ly); trimLayer(st); }
+  if (st) simSync(st); else SIM.on = false;
   setHeat(st?.n);
   const sess = r?.session, mm = (v) => has ? v.toFixed(1) + ' mm' : '–';
   $('#lcName').textContent = sess?.file || 'Voxelab Aries';
@@ -1091,7 +1166,7 @@ function renderLiveView() {
   $('#liveNums').innerHTML = [['X', mm(st?.x)], ['Y', mm(st?.y)], ['Bed gap', has ? st.z0.toFixed(st.z0 < 10 ? 2 : 1) + ' mm' : '–']].map(([l, v]) => `<div><span>${l}</span><b>${esc(v)}</b></div>`).join('');
   const stale = st && staleSince(st);
   $('#liveNoteBox').className = 'lc-note' + (err || stale ? ' warn' : '');
-  $('#liveNote').textContent = err ? 'The printer isn’t answering, so this is its last known position.'
+  $('#liveNote').textContent = err ? (sess ? 'Wi-Fi dropped. The print carries on from the printer’s own memory, and this picks up again when it answers.' : 'The printer isn’t answering, so this is its last known position.')
     : !st ? 'Connecting to the printer…'
     : stale ? `No new readings since ${fmtClock(st.t)}, so this may be out of date.`
     : !has ? 'The Aries doesn’t know where its nozzle is until it has homed. It homes at the start of every print.'
