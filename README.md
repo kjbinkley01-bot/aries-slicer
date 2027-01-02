@@ -29,7 +29,7 @@ Aries Link samples the printer every few seconds while the page is open or a pri
 | --- | --- |
 | **Live** | Progress, layer, time left (corrected by your printer's real speed once it has finished two prints), temperature charts with the feature and fan underneath, and findings as they appear. The 3D preview follows the print when the file on the printer is the one you sliced. Optional browser notifications when a print finishes, pauses itself or stalls. |
 | **Health tests** | Heater, bed and part-fan tests. The first run of each becomes your baseline; later runs are compared with it. |
-| **Leveling** | A level-check print (nine squares on a 3 × 3 grid). Rate each square and it tells you which side or corner to raise or lower, and spots a dished or domed plate. The paper-test helper homes the printer and moves the nozzle to each point. |
+| **Leveling** | A level-check print (nine squares on a 3 × 3 grid). Rate each square and it tells you which front knob to turn, or whether to change the Z offset (the Aries has two front knobs and a fixed point at the back), and spots a dished or domed plate. The paper-test helper homes the printer and moves the nozzle to each point. |
 | **Upkeep** | Filament left on the spool (prints are subtracted automatically; the Wi-Fi panel warns when a print needs more than is left), maintenance reminders by print hours, and how your print times compare with estimates. |
 | **History** | Every print Aries Link saw, with its findings, charts and a CSV of the readings. |
 | **Info** | Model, firmware, room temperature (from the idle bed) and the raw reply to every information command. |

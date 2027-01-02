@@ -969,10 +969,10 @@ function buildMachine() {
   const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 4, 76), new THREE.Vector3(0, 10, 104), new THREE.Vector3(4, 36, 124), new THREE.Vector3(10, 70, 122)]), 24, 2, 10);
   put(tube, mat('#e8e8e2', { transparent: true, opacity: 0.6, roughness: 0.3 }), 0, 0, 0, head); // filament tube
 
-  // bed: the plate sits on a tray with a levelling knob under each corner, carried by an arm from the back
+  // bed: the plate sits on a tray with a levelling knob under each front corner and a fixed point at the middle of the back, carried by an arm from the back
   edged(put(slab(W + 14, D + 14, 4, 6), dark(), W / 2, D / 2, -4.3, bedRig), '#4a4a4a');
   edged(put(slab(W - 6, D + 6, 5, 4), shell(), W / 2, D / 2 + 4, -17, bedRig));
-  for (const [x, y] of [[14, 14], [W - 14, 14], [14, D - 14], [W - 14, D - 14]]) { rod(1.6, 9, 'z', x, y, -9, steel(), bedRig); rod(8, 5, 'z', x, y, -21, mat('#3a3a3a'), bedRig); }
+  for (const [x, y] of [[14, 14], [W - 14, 14]]) { rod(1.6, 9, 'z', x, y, -9, steel(), bedRig); rod(8, 5, 'z', x, y, -21, mat('#3a3a3a'), bedRig); }
   edged(box(170, 24, 44, W / 2, D + 34, -24, shell(), bedRig));
 }
 function setHeat(t) { if (!hotMat) return; const k = Math.max(0, Math.min(1, ((t ?? 20) - 60) / 180)); hotMat.emissiveIntensity = k * 0.9; }
@@ -1774,33 +1774,26 @@ function diagnoseLevel(r) {
   const solve = (k) => det3(Mx.map((row, i) => row.map((v, j) => (j === k ? V[i] : v)))) / D;
   const a = solve(0), b = solve(1), c = solve(2);
   const out = [];
-  const corners = [['back left', -1, 1], ['back right', 1, 1], ['front left', -1, -1], ['front right', 1, -1]].map(([name, x, y]) => ({ name, v: a + b * x + c * y }));
-  const far = corners.filter((k) => k.v > 0.35), close = corners.filter((k) => k.v < -0.35);
-  if (Math.abs(b) < 0.25 && Math.abs(c) < 0.25 && Math.abs(a) >= 0.4) {
-    out.push({ level: 'warn', title: a > 0 ? 'The nozzle is too far from the whole bed' : 'The nozzle is too close to the whole bed', detail: a > 0 ? 'The bed is level but low. Raise it toward the nozzle by the same amount at every adjustment point, or lower the Z offset in the printer’s settings if your firmware has one.' : 'The bed is level but high. Lower it away from the nozzle by the same amount at every adjustment point, or raise the Z offset.' });
-  } else {
-    const side = [];
-    if (Math.abs(b) >= 0.25) side.push(b > 0 ? 'the right side is further from the nozzle than the left' : 'the left side is further from the nozzle than the right');
-    if (Math.abs(c) >= 0.25) side.push(c > 0 ? 'the back is further from the nozzle than the front' : 'the front is further from the nozzle than the back');
-    if (side.length) out.push({ level: 'warn', title: 'The bed is tilted', detail: side.join(', and ').replace(/^./, (ch) => ch.toUpperCase()) + '.' });
-    // name whole sides when both of their corners need the same change
-    const group = (list) => {
-      const names = new Set(list.map((k) => k.name)), outN = [];
-      for (const [side, x, y] of [['left side', 'back left', 'front left'], ['right side', 'back right', 'front right'], ['back edge', 'back left', 'back right'], ['front edge', 'front left', 'front right']]) {
-        if (names.has(x) && names.has(y)) { outN.push(side); names.delete(x); names.delete(y); }
-      }
-      return outN.concat([...names].map((n) => n + ' corner'));
-    };
-    for (const nm of group(far)) out.push({ level: 'warn', title: `Raise the ${nm}`, detail: `Bring the ${nm} of the bed up toward the nozzle, a little at a time, then reprint the level check.` });
-    for (const nm of group(close)) out.push({ level: 'warn', title: `Lower the ${nm}`, detail: `Drop the ${nm} of the bed away from the nozzle, a little at a time, then reprint the level check.` });
+  // The Aries bed rests on three points: the middle of the back (moved with the Z offset in the printer's menu, which
+  // shifts the whole bed) and a knob under each front corner. Work out what each needs, back first.
+  let back = r[1] === 0 ? 0 : a + c; if (Math.abs(back) < 0.35) back = 0;
+  const knobs = [['front left', a - b - c - back], ['front right', a + b - c - back]];
+  const side = [];
+  if (Math.abs(b) >= 0.25) side.push(b > 0 ? 'the right side is further from the nozzle than the left' : 'the left side is further from the nozzle than the right');
+  if (Math.abs(c) >= 0.25) side.push(c > 0 ? 'the back is further from the nozzle than the front' : 'the front is further from the nozzle than the back');
+  if (side.length) out.push({ level: 'warn', title: 'The bed is tilted', detail: side.join(', and ').replace(/^./, (ch) => ch.toUpperCase()) + '.' });
+  if (back) out.push({ level: 'warn', title: back > 0 ? 'Bring the whole bed closer to the nozzle' : 'Move the whole bed away from the nozzle', detail: 'Do this first, with the Z offset in the printer’s leveling menu. Go 0.05 to 0.1 mm at a time.' });
+  for (const [nm, v] of knobs) if (Math.abs(v) > 0.35) {
+    const other = nm === 'front left' ? 'back right' : 'back left';
+    out.push({ level: 'warn', title: `${v > 0 ? 'Raise' : 'Lower'} the ${nm} knob`, detail: `${Math.abs(v) > 0.7 ? 'A bit less than a quarter turn' : 'About an eighth of a turn'}, then reprint the level check. This also tips the ${other} corner ${v > 0 ? 'down' : 'up'}.` });
   }
   const centre = r[4];
   if (centre != null) {
     const resid = centre - a; // centre against the plane through the rest
-    if (resid >= 0.9) out.push({ level: 'info', title: 'The bed looks dished (low in the middle)', detail: 'Corner screws can’t fix a warped plate. Level so the corners are very slightly close, and use a brim or raft for large parts. A glass or PEI plate on top flattens it.' });
-    if (resid <= -0.9) out.push({ level: 'info', title: 'The bed looks domed (high in the middle)', detail: 'Corner screws can’t fix a warped plate. Level so the corners are very slightly far, and use a brim or raft for large parts.' });
+    if (resid >= 0.9) out.push({ level: 'info', title: 'The bed looks dished (low in the middle)', detail: 'The knobs can’t fix a warped plate. Level so the corners are very slightly close, and use a brim or raft for large parts. A glass or PEI plate on top flattens it.' });
+    if (resid <= -0.9) out.push({ level: 'info', title: 'The bed looks domed (high in the middle)', detail: 'The knobs can’t fix a warped plate. Level so the corners are very slightly far, and use a brim or raft for large parts.' });
   }
-  if (!out.length) out.push({ level: 'ok', title: 'Nearly level', detail: 'Only small differences. A quarter turn at the off squares should finish it.' });
+  if (!out.length) out.push({ level: 'ok', title: 'Nearly level', detail: 'Only small differences. Fine for most prints.' });
   return out;
 }
 function renderLevel() {
